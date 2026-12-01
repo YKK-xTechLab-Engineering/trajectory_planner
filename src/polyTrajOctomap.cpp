@@ -3,107 +3,137 @@
 	-------------------------
 	Function definition of minimum snap polynomial trajectory planner
 */
-#include <trajectory_planner/polyTrajOctomap.h>
+#include <trajectory_planner/polyTrajOctomap.hpp>
 
 namespace trajPlanner{
 	polyTrajOctomap::polyTrajOctomap(){}
 
-	polyTrajOctomap::polyTrajOctomap(const ros::NodeHandle& nh): nh_(nh){
+	polyTrajOctomap::polyTrajOctomap(const std::shared_ptr<rclcpp::Node>& node) : node_(node){
 		// load parameters:
 		// Collision Box
-		if (not this->nh_.getParam("collision_box", this->collisionBox_)){
-			std::vector<double> defaultCollisionBox {1.0, 1.0, 0.6};
-			this->collisionBox_ = defaultCollisionBox;
-			cout << "[Trajectory Planner INFO]: No Collision Box Parameter. Use default collision Box: [1.0, 1.0, 0.6]." << endl;
+		this->node_->declare_parameter("collision_box", std::vector<double>{1.0, 1.0, 0.6});
+		if (!this->node_->get_parameter("collision_box", this->collisionBox_)) {
+			std::cout << "[Trajectory Planner INFO]: No Collision Box Parameter. Use default collision Box: [1.0, 1.0, 0.6]." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Collision Box is set to: [";
+			for (const auto& dim : this->collisionBox_) {
+				std::cout << dim << " ";
+			}
+			std::cout << "]" << std::endl;
 		}
 
 		// Polynomial Degree
-		if (not this->nh_.getParam("polynomial_degree", this->polyDegree_)){
-			this->polyDegree_ = 7;
-			cout << "[Trajectory Planner INFO]: No Polynomail Degree Parameter. Use default: 7." << endl;
+		this->node_->declare_parameter("polynomial_degree", 7);
+		if (!this->node_->get_parameter("polynomial_degree", this->polyDegree_)) {
+			std::cout << "[Trajectory Planner INFO]: No Polynomial Degree Parameter. Use default: 7." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Polynomial Degree is set to: " << this->polyDegree_ << std::endl;
 		}
 
-		// Differential Degree: (3: Min. Jerk, 4: Min. Snap)
-		if (not this->nh_.getParam("differential_degree", this->diffDegree_)){
-			this->diffDegree_ = 4;
-			cout << "[Trajectory Planner INFO]: No Differential Degree Parameter. Use default: 4." << endl;
+		// Differential Degree
+		this->node_->declare_parameter("differential_degree", 4);
+		if (!this->node_->get_parameter("differential_degree", this->diffDegree_)) {
+			std::cout << "[Trajectory Planner INFO]: No Differential Degree Parameter. Use default: 4." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Differential Degree is set to: " << this->diffDegree_ << std::endl;
 		}
 
 		// Continuity Degree
-		if (not this->nh_.getParam("continuity_degree", this->continuityDegree_)){
-			this->continuityDegree_ = 4;
-			cout << "[Trajectory Planner INFO]: No Continuity Degree Parameter. Use default: 4." << endl;
+		this->node_->declare_parameter("continuity_degree", 4);
+		if (!this->node_->get_parameter("continuity_degree", this->continuityDegree_)) {
+			std::cout << "[Trajectory Planner INFO]: No Continuity Degree Parameter. Use default: 4." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Continuity Degree is set to: " << this->continuityDegree_ << std::endl;
 		}
 
 		// Desired Velocity
-		if (not this->nh_.getParam("desired_velocity", this->desiredVel_)){
-			this->desiredVel_ = 1.0;
-			cout << "[Trajectory Planner INFO]: No Desired Velocity Parameter. Use default: 1.0 m/s." << endl;
+		this->node_->declare_parameter("desired_velocity", 1.0);
+		if (!this->node_->get_parameter("desired_velocity", this->desiredVel_)) {
+			std::cout << "[Trajectory Planner INFO]: No Desired Velocity Parameter. Use default: 1.0 m/s." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Desired Velocity is set to: " << this->desiredVel_ << " m/s." << std::endl;
 		}
 
-		// Map Resolution (for collision checking):
-		if (not this->nh_.getParam("map_resolution", this->mapRes_)){
-			this->mapRes_ = 0.2;
-			cout << "[Trajectory Planner INFO]: No Map Resolution Parameter. Use default: 0.2 m." << endl;
+		// Map Resolution
+		this->node_->declare_parameter("map_resolution", 0.2);
+		if (!this->node_->get_parameter("map_resolution", this->mapRes_)) {
+			std::cout << "[Trajectory Planner INFO]: No Map Resolution Parameter. Use default: 0.2 m." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Map Resolution is set to: " << this->mapRes_ << " m." << std::endl;
 		}
 
-		// Max Iteration (Iteratively generating collision free trajectory)
-		if (not this->nh_.getParam("maximum_iteration_num", this->maxIter_)){
-			this->maxIter_ = 20;
-			cout << "[Trajectory Planner INFO]: No Maximum Iteration Parameter. Use default: 20." << endl;
-		}
-		
-		// Max Solving Time (Iteratively generating collision free trajectory)
-		if (not this->nh_.getParam("traj_timeout", this->timeout_)){
-			this->timeout_ = 0.1;
-			cout << "[Trajectory Planner INFO]: No Timeout Parameter. Use default: 0.1." << endl;
+		// Max Iteration
+		this->node_->declare_parameter("maximum_iteration_num", 20);
+		if (!this->node_->get_parameter("maximum_iteration_num", this->maxIter_)) {
+			std::cout << "[Trajectory Planner INFO]: No Maximum Iteration Parameter. Use default: 20." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Maximum Iteration Number is set to: " << this->maxIter_ << std::endl;
 		}
 
-
-		// Collision Avoidance Mode: (true: adding waypoint, false: corridor)
-		if (not this->nh_.getParam("mode", this->mode_)){
-			this->mode_ = true;
-			cout << "[Trajectory Planner INFO]: No Mode Parameter. Use adding waypoint method." << endl;
+		// Max Solving Time
+		this->node_->declare_parameter("traj_timeout", 0.1);
+		if (!this->node_->get_parameter("traj_timeout", this->timeout_)) {
+			std::cout << "[Trajectory Planner INFO]: No Timeout Parameter. Use default: 0.1." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Timeout is set to: " << this->timeout_ << std::endl;
 		}
 
-		// delta T: for collision checking
-		if (not this->nh_.getParam("sample_delta_time", this->delT_)){
-			this->delT_ = 0.1;
-			cout << "[Trajectory Planner INFO]: No Sample Time Parameter. Use default: 0.1." << endl;
+		// Collision Avoidance Mode
+		this->node_->declare_parameter("mode", true);
+		if (!this->node_->get_parameter("mode", this->mode_)) {
+			std::cout << "[Trajectory Planner INFO]: No Mode Parameter. Use adding waypoint method." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Mode is set to: " << (this->mode_ ? "Waypoint" : "Corridor") << " method." << std::endl;
 		}
 
+		// Delta T
+		this->node_->declare_parameter("sample_delta_time", 0.1);
+		if (!this->node_->get_parameter("sample_delta_time", this->delT_)) {
+			std::cout << "[Trajectory Planner INFO]: No Sample Time Parameter. Use default: 0.1." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Sample Time is set to: " << this->delT_ << std::endl;
+		}
 
-		// The following method is only used in Corridor Constraint Mode:
-		if (this->mode_ == false){ // corridor constraint
-			// Initial corridor radius
-			if (not this->nh_.getParam("initial_radius", this->initR_)){
-				this->initR_ = 0.5;
-				cout << "[Trajectory Planner INFO]: No Initial Corridor Radius Parameter. Use default: 0.5 m" << endl;
+		if (!this->mode_) { // Corridor Constraint Mode
+			// Initial Corridor Radius
+			this->node_->declare_parameter("initial_radius", 0.5);
+			if (!this->node_->get_parameter("initial_radius", this->initR_)) {
+				std::cout << "[Trajectory Planner INFO]: No Initial Corridor Radius Parameter. Use default: 0.5 m." << std::endl;
+			} else {
+				std::cout << "[Trajectory Planner INFO]: Initial Corridor Radius is set to: " << this->initR_ << " m." << std::endl;
 			}
 
-			// Factor of shrinking (Corridor size)
-			if (not this->nh_.getParam("shrinking_factor", this->fs_)){
-				this->fs_ = 0.8;
-				cout << "[Trajectory Planner INFO]: No Shrinking Factor Parameter. Use default: 0.8." << endl; 
+			// Shrinking Factor
+			this->node_->declare_parameter("shrinking_factor", 0.8);
+			if (!this->node_->get_parameter("shrinking_factor", this->fs_)) {
+				std::cout << "[Trajectory Planner INFO]: No Shrinking Factor Parameter. Use default: 0.8." << std::endl;
+			} else {
+				std::cout << "[Trajectory Planner INFO]: Shrinking Factor is set to: " << this->fs_ << std::endl;
 			}
 
 			// Corridor Resolution
-			if (not this->nh_.getParam("corridor_res", this->corridorRes_)){
-				this->corridorRes_ = 5.0;
-				cout << "[Trajectory Planenr INFO]: No Corridor Resolution Parameter. Use default: 5.0." << endl;
+			this->node_->declare_parameter("corridor_res", 5.0);
+			if (!this->node_->get_parameter("corridor_res", this->corridorRes_)) {
+				std::cout << "[Trajectory Planner INFO]: No Corridor Resolution Parameter. Use default: 5.0." << std::endl;
+			} else {
+				std::cout << "[Trajectory Planner INFO]: Corridor Resolution is set to: " << this->corridorRes_ << std::endl;
 			}
 		}
 
-		// use soft constraint or not
-		if (not this->nh_.getParam("soft_constraint", this->softConstraint_)){
-			this->softConstraint_ = false;
-			cout << "[Trajectory Planner INFO]: No Soft Constraint Parameter. Use default: false." << endl;
-		} 
+		// Soft Constraint
+		this->node_->declare_parameter("soft_constraint", false);
+		if (!this->node_->get_parameter("soft_constraint", this->softConstraint_)) {
+			std::cout << "[Trajectory Planner INFO]: No Soft Constraint Parameter. Use default: false." << std::endl;
+		} else {
+			std::cout << "[Trajectory Planner INFO]: Soft Constraint is set to: " << (this->softConstraint_ ? "Enabled" : "Disabled") << std::endl;
+		}
 
-		if (this->softConstraint_){
-			if (not this->nh_.getParam("constraint_radius", this->softConstraintRadius_)){
-				this->softConstraintRadius_ = 0.5;
-				cout << "[Trajectory Planner INFO]: No Soft Constraint Radius Parameter. Use default: 0.5 m." << endl;
+		if (this->softConstraint_) {
+			this->node_->declare_parameter("constraint_radius", 0.5);
+			if (!this->node_->get_parameter("constraint_radius", this->softConstraintRadius_)) {
+				std::cout << "[Trajectory Planner INFO]: No Soft Constraint Radius Parameter. Use default: 0.5 m." << std::endl;
+			} else {
+				std::cout << "[Trajectory Planner INFO]: Soft Constraint Radius is set to: " << this->softConstraintRadius_ << " m." << std::endl;
 			}
 		}
 
@@ -113,35 +143,46 @@ namespace trajPlanner{
 
 		this->trajSolver_ = NULL;
 		this->pwlTrajSolver_ = NULL;
-		this->mapClient_ = this->nh_.serviceClient<octomap_msgs::GetOctomap>("/octomap_binary");
+		this->mapClient_ = this->node_->create_client<octomap_msgs::srv::GetOctomap>("octomap_binary");
 		this->updateMap();
 
 		// visualize:
-		this->trajVisPub_= this->nh_.advertise<nav_msgs::Path>("/trajectory", 1);
-		this->samplePointVisPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("/trajectory_sp", 1);
-		this->waypointVisPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("/waypoint", 1);
+		this->trajVisPub_= this->node_->create_publisher<nav_msgs::msg::Path>("/trajectory", 1);
+		this->samplePointVisPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("/trajectory_sp", 1);
+		this->waypointVisPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("/waypoint", 1);
 		this->trajVisWorker_ = std::thread(&polyTrajOctomap::publishTrajectory, this);
 		this->samplePointVisWorker_ = std::thread(&polyTrajOctomap::publishSamplePoint, this);
 		this->waypointVisWorker_ = std::thread(&polyTrajOctomap::publishWaypoint, this);
 		// visualize corridor:
 		if (this->mode_ == false){
-			this->corridorVisPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("/corridor", 1);
+			this->corridorVisPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("/corridor", 1);
 			this->corridorVisWorker_ = std::thread(&polyTrajOctomap::publishCorridor, this);
 		}
 	}
 
 	void polyTrajOctomap::updateMap(){
-		octomap_msgs::GetOctomap mapSrv;
-		bool service_success = this->mapClient_.call(mapSrv);
-		ros::Rate rate(10);
-		while (not service_success and ros::ok()){
-			service_success = this->mapClient_.call(mapSrv);
-			ROS_INFO("[Trajectory Planner INFO]: Wait for Octomap Service...");
-			rate.sleep();
+		auto request = std::make_shared<octomap_msgs::srv::GetOctomap::Request>();
+
+		while (rclcpp::ok()){
+			if (!this->mapClient_->wait_for_service(std::chrono::seconds(1))) {
+				RCLCPP_INFO(this->node_->get_logger(), "[Trajectory Planner INFO]: Waiting for Octomap Service...");
+				continue;
+			}
+
+			// Call the service asynchronously
+			auto future = this->mapClient_->async_send_request(request);
+			if (rclcpp::spin_until_future_complete(this->node_->get_node_base_interface(), future) ==
+				rclcpp::FutureReturnCode::SUCCESS) {
+				auto response = future.get();
+				// Convert response map to OcTree
+				octomap::AbstractOcTree* abtree = octomap_msgs::binaryMsgToMap(response->map);
+				this->map_ = dynamic_cast<octomap::OcTree*>(abtree);
+				RCLCPP_INFO(this->node_->get_logger(), "[Trajectory Planner INFO]: Map updated!");
+				return;
+			} else {
+				RCLCPP_WARN(this->node_->get_logger(), "[Trajectory Planner WARN]: Failed to call Octomap Service, retrying...");
+			}
 		}
-		octomap::AbstractOcTree* abtree = octomap_msgs::binaryMsgToMap(mapSrv.response.map);
-		this->map_ = dynamic_cast<octomap::OcTree*>(abtree);
-		cout << "[Trajectory Planner INFO]: Map updated!" << endl;
 	}
 
 	polyTrajSolver*  polyTrajOctomap::initSolver(){
@@ -154,7 +195,7 @@ namespace trajPlanner{
 	}
 
 	pwlTraj* polyTrajOctomap::initPWLSolver(){
-		return new pwlTraj (this->nh_);
+		return new pwlTraj (this->node_);
 	}
 
 	void polyTrajOctomap::freePWLSolver(){
@@ -162,9 +203,9 @@ namespace trajPlanner{
 		this->pwlTrajSolver_ = NULL;
 	}
 
-	void polyTrajOctomap::updatePath(const nav_msgs::Path& path){
+	void polyTrajOctomap::updatePath(const nav_msgs::msg::Path& path){
 		std::vector<trajPlanner::pose> trajPath;
-		for (geometry_msgs::PoseStamped p: path.poses){
+		for (geometry_msgs::msg::PoseStamped p: path.poses){
 			trajPlanner::pose trajP (p.pose.position.x, p.pose.position.y, p.pose.position.z);
 			trajPath.push_back(trajP);
 		}
@@ -192,19 +233,19 @@ namespace trajPlanner{
 	}
 
 	void polyTrajOctomap::updateInitVel(double vx, double vy, double vz){
-		geometry_msgs::Twist v;
+		geometry_msgs::msg::Twist v;
 		v.linear.x = vx;
 		v.linear.y = vy;
 		v.linear.z = vz;
 		this->updateInitVel(v);
 	}
 
-	void polyTrajOctomap::updateInitVel(const geometry_msgs::Twist& v){
+	void polyTrajOctomap::updateInitVel(const geometry_msgs::msg::Twist& v){
 		this->initVel_ = v;
 	}
 
 	void polyTrajOctomap::updateInitAcc(double ax, double ay, double az){
-		geometry_msgs::Twist a;
+		geometry_msgs::msg::Twist a;
 		a.linear.x = ax;
 		a.linear.y = ay;
 		a.linear.z = az;
@@ -212,7 +253,7 @@ namespace trajPlanner{
 	}
 
 
-	void polyTrajOctomap::updateInitAcc(const geometry_msgs::Twist& a){
+	void polyTrajOctomap::updateInitAcc(const geometry_msgs::msg::Twist& a){
 		this->initAcc_ = a;
 	}
 
@@ -224,7 +265,7 @@ namespace trajPlanner{
 
 
 	void polyTrajOctomap::makePlan(){
-		ros::Time startTime = ros::Time::now();
+		auto startTime = this->node_->now();
 		if (this->mode_ == true){
 			this->makePlanAddingWaypoint();
 		}
@@ -232,27 +273,27 @@ namespace trajPlanner{
 			this->makePlanCorridorConstraint();
 		}
 
-		ros::Time endTime = ros::Time::now();
-		double dT = (endTime - startTime).toSec();
+		auto endTime = this->node_->now();
+		double dT = (endTime - startTime).seconds();
 		cout << "[Trajectory Planner INFO]: Time: " << dT << "s."<< endl;
 	}
 
-	void polyTrajOctomap::makePlan(nav_msgs::Path& trajectory, double delT){
+	void polyTrajOctomap::makePlan(nav_msgs::msg::Path& trajectory, double delT){
 		std::vector<pose> trajectoryTemp;
 		this->makePlan(trajectoryTemp, delT);
 		this->trajMsgConverter(trajectoryTemp, trajectory);
 	}
 
 	void polyTrajOctomap::makePlan(std::vector<pose>& trajectory, double delT){
-		ros::Time startTime = ros::Time::now();
+		auto startTime = this->node_->now();
 		if (this->mode_){
 			this->makePlanAddingWaypoint(trajectory, delT);
 		}
 		else{
 			this->makePlanCorridorConstraint(trajectory, delT);
 		}
-		ros::Time endTime = ros::Time::now();
-		double dT = (endTime - startTime).toSec();
+		auto endTime = this->node_->now();
+		double dT = (endTime - startTime).seconds();
 		cout << "[Trajectory Planner INFO]: Time: " << dT << "s."<< endl;
 	}
 
@@ -276,10 +317,10 @@ namespace trajPlanner{
 		this->trajSolver_->updatePath(this->path_);
 		int countIter = 0;
 		bool valid = false;
-		ros::Time startTime = ros::Time::now();
-		while (ros::ok() and not valid){
-			ros::Time endTime = ros::Time::now();
-			if ((endTime - startTime).toSec() >= this->timeout_){
+		auto startTime = this->node_->now();
+		while (rclcpp::ok() and not valid){
+			auto endTime = this->node_->now();
+			if ((endTime - startTime).seconds() >= this->timeout_){
 				cout << "[Trajectory Planner INFO]: Timeout." << endl;
 				break;
 			}
@@ -340,10 +381,10 @@ namespace trajPlanner{
 		this->trajSolver_->updatePath(this->path_);
 		int countIter = 0;
 		bool valid = false;
-		ros::Time startTime = ros::Time::now();
-		while (ros::ok() and not valid){
-			ros::Time endTime = ros::Time::now();
-			if ((endTime - startTime).toSec() >= this->timeout_){
+		auto startTime = this->node_->now();
+		while (rclcpp::ok() and not valid){
+			auto endTime = this->node_->now();
+			if ((endTime - startTime).seconds() >= this->timeout_){
 				cout << "[Trajectory Planner INFO]: Timeout." << endl;
 				break;
 			}
@@ -413,10 +454,10 @@ namespace trajPlanner{
 
 		int countIter = 0;
 		bool valid = false;
-		ros::Time startTime = ros::Time::now();
-		while (ros::ok() and not valid){
-			ros::Time endTime = ros::Time::now();
-			if ((endTime - startTime).toSec() >= this->timeout_){
+		auto startTime = this->node_->now();
+		while (rclcpp::ok() and not valid){
+			auto endTime = this->node_->now();
+			if ((endTime - startTime).seconds() >= this->timeout_){
 				cout << "[Trajectory Planner INFO]: Timeout." << endl;
 				break;
 			}
@@ -496,10 +537,10 @@ namespace trajPlanner{
 
 		int countIter = 0;
 		bool valid = false;
-		ros::Time startTime = ros::Time::now();
-		while (ros::ok() and not valid){
-			ros::Time endTime = ros::Time::now();
-			if ((endTime - startTime).toSec() >= this->timeout_){
+		auto startTime = this->node_->now();
+		while (rclcpp::ok() and not valid){
+			auto endTime = this->node_->now();
+			if ((endTime - startTime).seconds() >= this->timeout_){
 				cout << "[Trajectory Planner INFO]: Timeout." << endl;
 				break;
 			}
@@ -655,19 +696,19 @@ namespace trajPlanner{
 		return hasColllision;
 	}
 
-	geometry_msgs::PoseStamped polyTrajOctomap::getPose(double t){
+	geometry_msgs::msg::PoseStamped polyTrajOctomap::getPose(double t){
 		if (t > this->getDuration()){
 			t = this->getDuration();
 		}
-		geometry_msgs::PoseStamped ps;
+		geometry_msgs::msg::PoseStamped ps;
 		if (this->findValidTraj_){
 			trajPlanner::pose p = this->trajSolver_->getPose(t);
 			ps.pose.position.x = p.x;
 			ps.pose.position.y = p.y;
 			ps.pose.position.z = p.z;
-			geometry_msgs::Quaternion quat = quaternion_from_rpy(0, 0, p.yaw);
+			geometry_msgs::msg::Quaternion quat = quaternion_from_rpy(0, 0, p.yaw);
 			ps.pose.orientation = quat;
-			ps.header.stamp = ros::Time();
+			ps.header.stamp = this->node_->now();
 			ps.header.frame_id = "map";
 		}
 		else{
@@ -713,11 +754,11 @@ namespace trajPlanner{
 	}
 
 	void polyTrajOctomap::updateTrajVisMsg(const std::vector<pose>& trajectory){
-		std::vector<geometry_msgs::PoseStamped> trajVisVec;
+		std::vector<geometry_msgs::msg::PoseStamped> trajVisVec;
 		for (pose p: trajectory){
-			geometry_msgs::PoseStamped ps;
+			geometry_msgs::msg::PoseStamped ps;
 			ps.header.frame_id = "map";
-			ps.header.stamp = ros::Time::now();
+			ps.header.stamp = this->node_->now();
 			ps.pose.position.x = p.x;
 			ps.pose.position.y = p.y;
 			ps.pose.position.z = p.z; 
@@ -725,21 +766,21 @@ namespace trajPlanner{
 		}
 		this->trajVisMsg_.poses = trajVisVec;
 
-		std::vector<visualization_msgs::Marker> samplePointVec;
-		visualization_msgs::Marker samplePoint;
+		std::vector<visualization_msgs::msg::Marker> samplePointVec;
+		visualization_msgs::msg::Marker samplePoint;
 		int count = 0;
 		for (pose p: trajectory){
 			samplePoint.header.frame_id = "map";
-			samplePoint.header.stamp = ros::Time();
+			samplePoint.header.stamp = this->node_->now();
 			samplePoint.ns = "sample_point";
 			samplePoint.id = count;
-			samplePoint.type = visualization_msgs::Marker::ARROW;
-			samplePoint.action = visualization_msgs::Marker::ADD;
+			samplePoint.type = visualization_msgs::msg::Marker::ARROW;
+			samplePoint.action = visualization_msgs::msg::Marker::ADD;
 			samplePoint.pose.position.x = p.x;
 			samplePoint.pose.position.y = p.y;
 			samplePoint.pose.position.z = p.z;
 			samplePoint.pose.orientation = quaternion_from_rpy(0, 0, p.yaw);
-			samplePoint.lifetime = ros::Duration(0.5);
+			samplePoint.lifetime = rclcpp::Duration::from_seconds(0.5);
 			samplePoint.scale.x = 0.1;
 			samplePoint.scale.y = 0.2;
 			samplePoint.scale.z = 0.2;
@@ -752,20 +793,20 @@ namespace trajPlanner{
 		}
 		this->samplePointMsg_.markers = samplePointVec;
 
-		std::vector<visualization_msgs::Marker> waypointVec;
-		visualization_msgs::Marker waypoint;
+		std::vector<visualization_msgs::msg::Marker> waypointVec;
+		visualization_msgs::msg::Marker waypoint;
 		int waypointCount = 0;
 		for (pose p: this->path_){
 			waypoint.header.frame_id = "map";
-			waypoint.header.stamp = ros::Time();
+			waypoint.header.stamp = this->node_->now();
 			waypoint.ns = "waypoint";
 			waypoint.id = waypointCount;
-			waypoint.type = visualization_msgs::Marker::SPHERE;
-			waypoint.action = visualization_msgs::Marker::ADD;
+			waypoint.type = visualization_msgs::msg::Marker::SPHERE;
+			waypoint.action = visualization_msgs::msg::Marker::ADD;
 			waypoint.pose.position.x = p.x;
 			waypoint.pose.position.y = p.y;
 			waypoint.pose.position.z = p.z;
-			waypoint.lifetime = ros::Duration(0.5);
+			waypoint.lifetime = rclcpp::Duration::from_seconds(0.5);
 			waypoint.scale.x = 0.3;
 			waypoint.scale.y = 0.3;
 			waypoint.scale.z = 0.3;
@@ -780,23 +821,23 @@ namespace trajPlanner{
 	}
 
 	void polyTrajOctomap::updateCorridorVisMsg(const std::vector<std::unordered_map<double, trajPlanner::pose>>& segToTimePose, const std::vector<double>& corridorSizeVec){
-		std::vector<visualization_msgs::Marker> corridorVec;
-		visualization_msgs::Marker box;
+		std::vector<visualization_msgs::msg::Marker> corridorVec;
+		visualization_msgs::msg::Marker box;
 		int boxCount = 0;
 		for (size_t i=0; i<this->path_.size()-1; ++i){
 			std::unordered_map<double, trajPlanner::pose> timeToPose = segToTimePose[i];
 			for (auto itr: timeToPose){
 				trajPlanner::pose p = itr.second;
 				box.header.frame_id = "map";
-				box.header.stamp = ros::Time();
+				box.header.stamp = this->node_->now();
 				box.ns = "corridor";
 				box.id = boxCount;
-				box.type = visualization_msgs::Marker::CUBE;
-				box.action = visualization_msgs::Marker::ADD;
+				box.type = visualization_msgs::msg::Marker::CUBE;
+				box.action = visualization_msgs::msg::Marker::ADD;
 				box.pose.position.x = p.x;
 				box.pose.position.y = p.y;
 				box.pose.position.z = p.z;
-				box.lifetime = ros::Duration(0.5);
+				box.lifetime = rclcpp::Duration::from_seconds(0.5);
 				box.scale.x = corridorSizeVec[i]*2;
 				box.scale.y = corridorSizeVec[i]*2;
 				box.scale.z = corridorSizeVec[i]*2;
@@ -812,35 +853,35 @@ namespace trajPlanner{
 	}
 
 	void polyTrajOctomap::publishTrajectory(){
-		ros::Rate r (10);
-		while (ros::ok()){
+		rclcpp::Rate r (10);
+		while (rclcpp::ok()){
 			this->trajVisMsg_.header.frame_id = "map";
-			this->trajVisMsg_.header.stamp = ros::Time::now();
-			this->trajVisPub_.publish(this->trajVisMsg_);
+			this->trajVisMsg_.header.stamp = this->node_->now();
+			this->trajVisPub_->publish(this->trajVisMsg_);
 			r.sleep();
 		}
 	}
 
 	void polyTrajOctomap::publishSamplePoint(){
-		ros::Rate r (10);
-		while (ros::ok()){
-			this->samplePointVisPub_.publish(this->samplePointMsg_);
+		rclcpp::Rate r (10);
+		while (rclcpp::ok()){
+			this->samplePointVisPub_->publish(this->samplePointMsg_);
 			r.sleep();
 		}
 	}
 
 	void polyTrajOctomap::publishWaypoint(){
-		ros::Rate r (10);
-		while (ros::ok()){
-			this->waypointVisPub_.publish(this->waypointMsg_);
+		rclcpp::Rate r (10);
+		while (rclcpp::ok()){
+			this->waypointVisPub_->publish(this->waypointMsg_);
 			r.sleep();
 		}
 	}
 
 	void polyTrajOctomap::publishCorridor(){
-		ros::Rate r (10);
-		while (ros::ok()){
-			this->corridorVisPub_.publish(this->corridorMsg_);
+		rclcpp::Rate r (10);
+		while (rclcpp::ok()){
+			this->corridorVisPub_->publish(this->corridorMsg_);
 			r.sleep();
 		}
 	}
@@ -851,21 +892,21 @@ namespace trajPlanner{
 		p.z() = pTraj.z;
 	}
 
-	void polyTrajOctomap::trajMsgConverter(const std::vector<trajPlanner::pose>& trajectoryTemp, nav_msgs::Path& trajectory){
-		std::vector<geometry_msgs::PoseStamped> trajVec;
+	void polyTrajOctomap::trajMsgConverter(const std::vector<trajPlanner::pose>& trajectoryTemp, nav_msgs::msg::Path& trajectory){
+		std::vector<geometry_msgs::msg::PoseStamped> trajVec;
 		for (trajPlanner::pose pTemp: trajectoryTemp){
-			geometry_msgs::PoseStamped ps;
-			ps.header.stamp = ros::Time();
+			geometry_msgs::msg::PoseStamped ps;
+			ps.header.stamp = this->node_->now();
 			ps.header.frame_id = "map";
 			ps.pose.position.x = pTemp.x;
 			ps.pose.position.y = pTemp.y;
 			ps.pose.position.z = pTemp.z;
 
-			geometry_msgs::Quaternion quat = quaternion_from_rpy(0, 0, pTemp.yaw);
+			geometry_msgs::msg::Quaternion quat = quaternion_from_rpy(0, 0, pTemp.yaw);
 			ps.pose.orientation = quat;
 			trajVec.push_back(ps);
 		}
-		trajectory.header.stamp = ros::Time();
+		trajectory.header.stamp = this->node_->now();
 		trajectory.header.frame_id = "map";
 		trajectory.poses = trajVec;
 	}

@@ -4,14 +4,16 @@
 	Function definition of piecewise linear trajetory
 */
 
-#include <trajectory_planner/piecewiseLinearTraj.h>
+#include <trajectory_planner/piecewiseLinearTraj.hpp>
 
 namespace trajPlanner{
-	pwlTraj::pwlTraj(const ros::NodeHandle& nh) : nh_(nh){}
+	pwlTraj::pwlTraj(const std::shared_ptr<rclcpp::Node>& node) : node_(node){
+		this->node_ = node;
+	}
 
-	void pwlTraj::updatePath(const nav_msgs::Path& path, bool useYaw){
+	void pwlTraj::updatePath(const nav_msgs::msg::Path& path, bool useYaw){
 		std::vector<trajPlanner::pose> trajPath;
-		for (geometry_msgs::PoseStamped p: path.poses){
+		for (geometry_msgs::msg::PoseStamped p: path.poses){
 			trajPlanner::pose trajP;
 			if (not useYaw){
 				trajPlanner::pose trajPTemp (p.pose.position.x, p.pose.position.y, p.pose.position.z);
@@ -44,9 +46,9 @@ namespace trajPlanner{
 		this->avgTimeAllocation(useYaw);
 	}
 
-	void pwlTraj::updatePath(const nav_msgs::Path& path, double desiredVel, bool useYaw){
+	void pwlTraj::updatePath(const nav_msgs::msg::Path& path, double desiredVel, bool useYaw){
 		std::vector<trajPlanner::pose> trajPath;
-		for (geometry_msgs::PoseStamped p: path.poses){
+		for (geometry_msgs::msg::PoseStamped p: path.poses){
 			trajPlanner::pose trajP;
 			if (not useYaw){
 				trajPlanner::pose trajPTemp (p.pose.position.x, p.pose.position.y, p.pose.position.z);
@@ -160,23 +162,23 @@ namespace trajPlanner{
 		}
 	}
 
-	void pwlTraj::makePlan(nav_msgs::Path& trajectory, double delT){
-		std::vector<geometry_msgs::PoseStamped> trajVec;
+	void pwlTraj::makePlan(nav_msgs::msg::Path& trajectory, double delT){
+		std::vector<geometry_msgs::msg::PoseStamped> trajVec;
 		for (double t=0; t<this->desiredTime_.back(); t+=delT){
-			geometry_msgs::PoseStamped ps = this->getPose(t);
+			geometry_msgs::msg::PoseStamped ps = this->getPose(t);
 			trajVec.push_back(ps);
 		}
 		trajVec.push_back(this->getPose(this->desiredTime_.back()));
 		trajectory.poses = trajVec;
 		trajectory.header.frame_id = "map";
-		trajectory.header.stamp = ros::Time();
+		// trajectory.header.stamp = ros::Time();
 	}
 
 	void pwlTraj::makePlan(std::vector<trajPlanner::pose>& trajectory, double delT){
 		trajectory.clear();
 		for (double t=0; t<this->desiredTime_.back(); t+=delT){
 			trajPlanner::pose p;
-			geometry_msgs::PoseStamped ps = this->getPose(t);
+			geometry_msgs::msg::PoseStamped ps = this->getPose(t);
 			double yaw = trajPlanner::rpy_from_quaternion(ps.pose.orientation);
 			p.x = ps.pose.position.x;
 			p.y = ps.pose.position.y;
@@ -186,7 +188,7 @@ namespace trajPlanner{
 		}
 
 		// for last pose
-		geometry_msgs::PoseStamped ps = this->getPose(this->desiredTime_.back());
+		geometry_msgs::msg::PoseStamped ps = this->getPose(this->desiredTime_.back());
 		double yaw = trajPlanner::rpy_from_quaternion(ps.pose.orientation);
 		trajPlanner::pose p;
 		p.x = ps.pose.position.x;
@@ -196,8 +198,8 @@ namespace trajPlanner{
 		trajectory.push_back(p);
 	}
 
-	geometry_msgs::PoseStamped pwlTraj::getPose(double t){
-		geometry_msgs::PoseStamped ps;
+	geometry_msgs::msg::PoseStamped pwlTraj::getPose(double t){
+		geometry_msgs::msg::PoseStamped ps;
 		if (t >= this->getDuration()){
 			trajPlanner::pose lastP = this->path_[this->path_.size()-1];
 			ps.pose.position.x = lastP.x;
@@ -205,7 +207,7 @@ namespace trajPlanner{
 			ps.pose.position.z = lastP.z;
 			ps.pose.orientation = trajPlanner::quaternion_from_rpy(0, 0, lastP.yaw);
 			ps.header.frame_id = "map";
-			ps.header.stamp = ros::Time::now();
+			// ps.header.stamp = ros::Time::now();
 			return ps;
 		}
 
@@ -244,7 +246,7 @@ namespace trajPlanner{
 					ps.pose.position.z = pTarget.z;
 
 					double currYaw = pCurr.yaw + direction * (t-startTime)/(endTime-startTime) * yawDiffAbs;
-					geometry_msgs::Quaternion quat = trajPlanner::quaternion_from_rpy(0, 0, currYaw);
+					geometry_msgs::msg::Quaternion quat = trajPlanner::quaternion_from_rpy(0, 0, currYaw);
 					ps.pose.orientation = quat; 
 
 				}
@@ -263,14 +265,14 @@ namespace trajPlanner{
 						ps.pose.position.z = pCurr.z +  (t-startTime) * (pTarget.z - pCurr.z)/(endTime-startTime);
 					}
 					double currYaw = pCurr.yaw;
-					geometry_msgs::Quaternion quat = trajPlanner::quaternion_from_rpy(0, 0, currYaw);
+					geometry_msgs::msg::Quaternion quat = trajPlanner::quaternion_from_rpy(0, 0, currYaw);
 					ps.pose.orientation = quat; 
 				}
 				break;
 			}
 		}
 		ps.header.frame_id = "map";
-		ps.header.stamp = ros::Time::now();
+		// ps.header.stamp = ros::Time::now();
 		return ps;
 	}
 
@@ -295,14 +297,14 @@ namespace trajPlanner{
 		return this->desiredAngularVel_;
 	}
 
-	geometry_msgs::PoseStamped pwlTraj::getFirstPose(){
+	geometry_msgs::msg::PoseStamped pwlTraj::getFirstPose(){
 		double yaw = this->path_[0].yaw;
-		geometry_msgs::Quaternion quat = trajPlanner::quaternion_from_rpy(0, 0, yaw);
+		geometry_msgs::msg::Quaternion quat = trajPlanner::quaternion_from_rpy(0, 0, yaw);
 		double x = this->path_[0].x;
 		double y = this->path_[0].y;
 		double z = this->path_[0].z;
 
-		geometry_msgs::PoseStamped ps;
+		geometry_msgs::msg::PoseStamped ps;
 		ps.pose.position.x = x;
 		ps.pose.position.y = y;
 		ps.pose.position.z = z;

@@ -6,23 +6,23 @@
 
 #ifndef POLYTRAJPLANNER_H
 #define POLYTRAJPLANNER_H
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <octomap/octomap.h>
-#include <octomap_msgs/Octomap.h>
-#include <octomap_msgs/GetOctomap.h>
+#include <octomap_msgs/msg/octomap.hpp>
+#include <octomap_msgs/srv/get_octomap.hpp>
 #include <octomap_msgs/conversions.h>
-#include <visualization_msgs/MarkerArray.h>
-#include <nav_msgs/Path.h>
-#include <trajectory_planner/polyTrajSolver.h>
-#include <trajectory_planner/piecewiseLinearTraj.h>
+#include <visualization_msgs/msg/marker_array.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <trajectory_planner/polyTrajSolver.hpp>
+#include <trajectory_planner/piecewiseLinearTraj.hpp>
 #include <thread>
 #include <mutex>
 
 namespace trajPlanner{
 	class polyTrajOctomap{
 	private:
-		ros::NodeHandle nh_;
-		ros::ServiceClient mapClient_; // call octomap server
+		std::shared_ptr<rclcpp::Node> node_;
+		rclcpp::Client<octomap_msgs::srv::GetOctomap>::SharedPtr mapClient_; // call octomap server
 
 		int polyDegree_; // polynomial degree
 		double desiredVel_; // desired velocity
@@ -42,8 +42,8 @@ namespace trajPlanner{
 		bool findValidTraj_; // find valid solution
 
 		// initial condition
-		geometry_msgs::Twist initVel_;
-		geometry_msgs::Twist initAcc_;
+		geometry_msgs::msg::Twist initVel_;
+		geometry_msgs::msg::Twist initAcc_;
 
 		polyTrajSolver* trajSolver_; // trajectory solver
 		pwlTraj* pwlTrajSolver_; // piecewise linear trajectory solver
@@ -52,14 +52,14 @@ namespace trajPlanner{
 		octomap::OcTree* map_;
 
 		// visualization:
-		ros::Publisher trajVisPub_;
-		ros::Publisher samplePointVisPub_;
-		ros::Publisher waypointVisPub_;
-		ros::Publisher corridorVisPub_;
-		nav_msgs::Path trajVisMsg_;
-		visualization_msgs::MarkerArray samplePointMsg_;
-		visualization_msgs::MarkerArray waypointMsg_;
-		visualization_msgs::MarkerArray corridorMsg_;
+		rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr trajVisPub_;
+		rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr samplePointVisPub_;
+		rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr waypointVisPub_;
+		rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr corridorVisPub_;
+		nav_msgs::msg::Path trajVisMsg_;
+		visualization_msgs::msg::MarkerArray samplePointMsg_;
+		visualization_msgs::msg::MarkerArray waypointMsg_;
+		visualization_msgs::msg::MarkerArray corridorMsg_;
 		
 	public:
 		std::thread trajVisWorker_;
@@ -69,7 +69,7 @@ namespace trajPlanner{
 
 		polyTrajOctomap();
 
-		polyTrajOctomap(const ros::NodeHandle& nh);
+		polyTrajOctomap(const std::shared_ptr<rclcpp::Node>& node);
 		
 		// update octomap
 		void updateMap();
@@ -81,7 +81,7 @@ namespace trajPlanner{
 		void freePWLSolver();
 
 		// update waypoint path
-		void updatePath(const nav_msgs::Path& path);
+		void updatePath(const nav_msgs::msg::Path& path);
 		void updatePath(const std::vector<pose>& path);
 		void insertWaypoint(const std::set<int>& seg);
 		void adjustCorridorSize(const std::set<int>& collisionSeg, std::vector<double>& collisionVec);
@@ -89,14 +89,14 @@ namespace trajPlanner{
 
 		// Initial condition
 		void updateInitVel(double vx, double vy, double vz);
-		void updateInitVel(const geometry_msgs::Twist& v);
+		void updateInitVel(const geometry_msgs::msg::Twist& v);
 		void updateInitAcc(double ax, double ay, double az);
-		void updateInitAcc(const geometry_msgs::Twist& a);
+		void updateInitAcc(const geometry_msgs::msg::Twist& a);
 		void setDefaultInit();
 
 		// CORE FUNCTION:
 		void makePlan(); // no return. Get trajectory by this object
-		void makePlan(nav_msgs::Path& trajectory, double delT=0.1);
+		void makePlan(nav_msgs::msg::Path& trajectory, double delT=0.1);
 		void makePlan(std::vector<pose>& trajectory, double delT=0.1);
 		void makePlanAddingWaypoint();
 		void makePlanAddingWaypoint(std::vector<pose>& trajectory, double delT); // adding point for collision avoidance
@@ -113,7 +113,7 @@ namespace trajPlanner{
 		bool checkCollisionTraj(const std::vector<pose>& trajectory, double delT, std::set<int>& collisionSeg);
 
 		// get poses at specific time:
-		geometry_msgs::PoseStamped getPose(double t); 
+		geometry_msgs::msg::PoseStamped getPose(double t); 
 		double getDuration();
 
 		double getDegree();
@@ -133,10 +133,10 @@ namespace trajPlanner{
 
 		// conversion helper:
 		void pose2Octomap(const pose& pTraj, octomap::point3d& p);
-		void trajMsgConverter(const std::vector<trajPlanner::pose>& trajectoryTemp, nav_msgs::Path& trajectory);
+		void trajMsgConverter(const std::vector<trajPlanner::pose>& trajectoryTemp, nav_msgs::msg::Path& trajectory);
 	};
 
-	std::ostream &operator<<(std::ostream &os, polyTrajOctomap& polyPlanner){
+	inline std::ostream &operator<<(std::ostream &os, polyTrajOctomap& polyPlanner){
         os << "========================INFO========================\n";
         os << "[Trajectory Planner INFO]: minimum snap polynomial trajectory planner with octomap\n";
         os << "[Polynomial Degree]: " << polyPlanner.getDegree() << "\n";

@@ -4,7 +4,7 @@
 	function definition of basic bspline
 */
 
-#include <trajectory_planner/bspline.h>
+#include <trajectory_planner/bspline.hpp>
 
 namespace trajPlanner{
 	bspline::bspline(){}
@@ -17,6 +17,12 @@ namespace trajPlanner{
 	}
 
 	void bspline::initKnots(){
+		if (!this->valid()){
+			// too few control points (e.g. after a failed plan): leave an empty, zero-length curve
+			this->knots_.resize(0);
+			this->duration_ = 0.0;
+			return;
+		}
 		int controlPointsNum = this->controlPoints_.cols();
 		int knotsNum = controlPointsNum-1 + this->degree_+1 + 1; // t0 to tN + degree+1. total N+1 control points
 		this->knots_.resize(knotsNum);
@@ -30,14 +36,15 @@ namespace trajPlanner{
 
 
 	Eigen::VectorXd bspline::at(double t){
+		if (!this->valid() || this->knots_.size() == 0){
+			return Eigen::VectorXd::Zero(std::max<Eigen::Index>(this->controlPoints_.rows(), 3));
+		}
 		double tBounded = std::min(std::max(0.0, t), this->duration_);
 		
-		// determine the range of t in the knots
+		// determine the range of t in the knots (never past the last usable span)
+		const int kMax = int(this->controlPoints_.cols()) - 1;
 		int k = this->degree_;
-		while (true){
-			if (this->knots_(k+1) >= tBounded){
-				break;
-			}
+		while (k < kMax && this->knots_(k+1) < tBounded){
 			++k;
 		}
 
@@ -62,6 +69,9 @@ namespace trajPlanner{
 	}
 
 	bspline bspline::getDerivative(){
+		if (!this->valid() || this->degree_ < 1 || this->controlPoints_.cols() < 2){
+			return bspline();   // invalid curve: callers get zeros instead of a crash
+		}
     	Eigen::MatrixXd ctp(this->controlPoints_.rows(), this->controlPoints_.cols() - 1);
     	for (int i=0; i<ctp.cols(); ++i){
 			ctp.col(i) = this->degree_ * (this->controlPoints_.col(i + 1) - this->controlPoints_.col(i)) / (this->knots_(i + this->degree_ + 1) - this->knots_(i + 1));

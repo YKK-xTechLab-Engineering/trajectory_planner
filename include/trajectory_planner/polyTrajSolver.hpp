@@ -11,7 +11,7 @@
 #ifndef POLYTRAJSOLVER_H
 #define POLYTRAJSOLVER_H
 #include <trajectory_planner/utils.h>
-#include <geometry_msgs/Twist.h>
+#include <geometry_msgs/msg/twist.hpp>
 // #include <OsqpEigen/OsqpEigen.h>
 #include <trajectory_planner/third_party/OsqpEigen/OsqpEigen.h>
 #include <thread>
@@ -36,10 +36,10 @@ namespace trajPlanner{
 		
 		std::vector<trajPlanner::pose> path_;
 		std::vector<double> desiredTime_; // desired time knots based on velocity 
-		geometry_msgs::Twist initVel_;
-		geometry_msgs::Twist endVel_;
-		geometry_msgs::Twist initAcc_;
-		geometry_msgs::Twist endAcc_;
+		geometry_msgs::msg::Twist initVel_;
+		geometry_msgs::msg::Twist endVel_;
+		geometry_msgs::msg::Twist initAcc_;
+		geometry_msgs::msg::Twist endAcc_;
 
 		std::shared_ptr<OsqpEigen::Solver> xSolver_; // QP Solver
 		std::shared_ptr<OsqpEigen::Solver> ySolver_; 
@@ -72,13 +72,13 @@ namespace trajPlanner{
 		// load or update path 
 		void updatePath(const std::vector<trajPlanner::pose>& path);
 		void updateInitVel(double vx, double vy, double vz);
-		void updateInitVel(const geometry_msgs::Twist& v);
+		void updateInitVel(const geometry_msgs::msg::Twist& v);
 		void updateEndVel(double vx, double vy, double vz);
-		void updateEndVel(const geometry_msgs::Twist& v);
+		void updateEndVel(const geometry_msgs::msg::Twist& v);
 		void updateInitAcc(double ax, double ay, double az);
-		void updateInitAcc(const geometry_msgs::Twist& a);
+		void updateInitAcc(const geometry_msgs::msg::Twist& a);
 		void updateEndAcc(double ax, double ay, double az);
-		void updateEndAcc(const geometry_msgs::Twist& a);
+		void updateEndAcc(const geometry_msgs::msg::Twist& a);
 		void setDefaultInit();
 
 		// Estimated the desired time of path (avg)

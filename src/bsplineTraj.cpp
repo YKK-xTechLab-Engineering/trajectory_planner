@@ -3,185 +3,171 @@
 	-----------------------------
 	bspline trajectory solver implementation based on occupancy grid map 
 */
-#include <trajectory_planner/bsplineTraj.h>
+#include <trajectory_planner/bsplineTraj.hpp>
 
 namespace trajPlanner{
 	bsplineTraj::bsplineTraj(){}
 
-	bsplineTraj::bsplineTraj(const ros::NodeHandle& nh) : nh_(nh){
+	bsplineTraj::bsplineTraj(const std::shared_ptr<rclcpp::Node>& node) : node_(node){
 		this->initParam();
 		this->registerPub();
 		this->registerCallback();
 	}
 
-	void bsplineTraj::init(const ros::NodeHandle& nh){
-		this->nh_ = nh;
+	void bsplineTraj::init(const std::shared_ptr<rclcpp::Node>& node){
+		this->node_ = node;
 		this->initParam();
 		this->registerPub();
 		this->registerCallback();
 	}
 
-	void bsplineTraj::initParam(){
-		// timestep for bspline
-		if (not this->nh_.getParam("bspline_traj/timestep", this->ts_)){
-			this->ts_ = 0.1;
-			cout << "[BsplineTraj]" << ": No timestep. Use default: 0.1 s." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": timestep: " << this->ts_ << " s." << endl;
-		}
-
-		// distance threshold for bspline optimization
-		if (not this->nh_.getParam("bspline_traj/distance_threshold", this->dthresh_)){
-			this->dthresh_ = 0.5;
-			cout << "[BsplineTraj]" << ": No distance threshold. Use default: 0.5 m." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Distance threshold: " << this->dthresh_ << " m." << endl;
-		}		
-
-		// maximum velocity
-		if (not this->nh_.getParam("bspline_traj/max_vel", this->maxVel_)){
-			this->maxVel_ = 1.0;
-			cout << "[BsplineTraj]" << ": No max velocity. Use default: 1.0 m/s." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Maximum velocity: " << this->maxVel_ << " m." << endl;
-		}	
-
-		// maximum acceleration
-		if (not this->nh_.getParam("bspline_traj/max_acc", this->maxAcc_)){
-			this->maxAcc_ = 0.5;
-			cout << "[BsplineTraj]" << ": No max acc. Use default: 0.5 m/s^2." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Max acc: " << this->maxAcc_ << " m/s^2."<< endl;
-		}	
-
-		// optimization weight for distance
-		if (not this->nh_.getParam("bspline_traj/weight_distance", this->weightDistance_)){
-			this->weightDistance_ = 0.5;
-			cout << "[BsplineTraj]" << ": No weight distance. Use default: 2.0." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Weight distance: " << this->weightDistance_ << endl;
-		}	
-
-		// optimization weight for smoothness
-		if (not this->nh_.getParam("bspline_traj/weight_smoothness", this->weightSmoothness_)){
-			this->weightSmoothness_ = 1.0;
-			cout << "[BsplineTraj]" << ": No weight smoothness. Use default: 1.0." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Weight smoothness: " << this->weightSmoothness_ << endl;
-		}	
-
-		// optimization weight for feasiblity
-		if (not this->nh_.getParam("bspline_traj/weight_feasibility", this->weightFeasibility_)){
-			this->weightFeasibility_ = 1.0;
-			cout << "[BsplineTraj]" << ": No weight feasibility. Use default: 1.0." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Weight feasibility: " << this->weightFeasibility_ << endl;
-		}	
-
-		// optimization weight for dynamic obstacles
-		if (not this->nh_.getParam("bspline_traj/weight_dynamic_obstacle", this->weightDynamicObstacle_)){
-			this->weightDynamicObstacle_ = 1.0;
-			cout << "[BsplineTraj]" << ": No weight dynamic obstacle. Use default: 2.0." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Weight dynamic obstacle: " << this->weightDynamicObstacle_ << endl;
+	void bsplineTraj::initParam() {
+		// Timestep for bspline
+		this->node_->declare_parameter("bspline_traj/timestep", 0.1);
+		if (!this->node_->get_parameter("bspline_traj/timestep", this->ts_)) {
+			std::cout << "[BsplineTraj]: No timestep. Use default: 0.1 s." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Timestep: " << this->ts_ << " s." << std::endl;
 		}
 
-		// whether plan in z direction or not
-		if (not this->nh_.getParam("bspline_traj/plan_in_z_axis", this->planInZAxis_)){
-			this->planInZAxis_ = true;
-			cout << "[BsplineTraj]" << ": No plan in z axis. Use default: true." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Plan in z axis: " << this->planInZAxis_ << endl;
-		}	
-
-		// min height
-		if (not this->nh_.getParam("bspline_traj/min_height", this->minHeight_)){
-			this->minHeight_ = 0.5;
-			cout << "[BsplineTraj]" << ": No min height. Use default: 0.5 m." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Min height: " << this->minHeight_ << endl;
+		// Distance threshold for bspline optimization
+		this->node_->declare_parameter("bspline_traj/distance_threshold", 0.5);
+		if (!this->node_->get_parameter("bspline_traj/distance_threshold", this->dthresh_)) {
+			std::cout << "[BsplineTraj]: No distance threshold. Use default: 0.5 m." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Distance threshold: " << this->dthresh_ << " m." << std::endl;
 		}
 
-		// max height
-		if (not this->nh_.getParam("bspline_traj/max_height", this->maxHeight_)){
-			this->maxHeight_ = 2.0;
-			cout << "[BsplineTraj]" << ": No max height. Use default: 2.0 m." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Max Height: " << this->maxHeight_ << endl;
-		}
-
-		// uncertain aware factor
-		if (not this->nh_.getParam("bspline_traj/uncertain_aware_factor", this->uncertainAwareFactor_)){
-			this->uncertainAwareFactor_ = 2.0;
-			cout << "[BsplineTraj]" << ": No uncertain aware factor. Use default: 2.0." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Uncertain aware factor: " << this->uncertainAwareFactor_ << endl;
+		// Maximum velocity
+		this->node_->declare_parameter("bspline_traj/max_vel", 1.0);
+		if (!this->node_->get_parameter("bspline_traj/max_vel", this->maxVel_)) {
+			std::cout << "[BsplineTraj]: No max velocity. Use default: 1.0 m/s." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Maximum velocity: " << this->maxVel_ << " m/s." << std::endl;
 		}
 
-		// prediction horizon
-		if (not this->nh_.getParam("bspline_traj/prediction_horizon", this->predHorizon_)){
-			this->predHorizon_ = 2.0;
-			cout << "[BsplineTraj]" << ": No prediction horizon. Use default: 2.0 s." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Prediction horizon: " << this->predHorizon_ << endl;
-		}
-
-		// distance threshold for dynamic obstacle
-		if (not this->nh_.getParam("bspline_traj/distance_threshold_dynamic", this->distThreshDynamic_)){
-			this->distThreshDynamic_ = 1.0;
-			cout << "[BsplineTraj]" << ": No dynamic obstacle distance threshold. Use default: 2.0 s." << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Dynamic obstacle distance: " << this->distThreshDynamic_ << endl;
+		// Maximum acceleration
+		this->node_->declare_parameter("bspline_traj/max_acc", 0.5);
+		if (!this->node_->get_parameter("bspline_traj/max_acc", this->maxAcc_)) {
+			std::cout << "[BsplineTraj]: No max acceleration. Use default: 0.5 m/s^2." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Maximum acceleration: " << this->maxAcc_ << " m/s^2." << std::endl;
 		}
 
-		// maximum path length for bspline trajectory optimization
-		if (not this->nh_.getParam("bspline_traj/max_path_length", this->maxPathLength_)){
-			this->maxPathLength_ = 7.0;
-			cout << "[BsplineTraj]" << ": No maximum path length. Use default: 7.0 m" << endl;
-		}
-		else{
-			cout << "[BsplineTraj]" << ": Maximum path length: " << this->maxPathLength_ << " m." << endl;
+		// Optimization weight for distance
+		this->node_->declare_parameter("bspline_traj/weight_distance", 0.5);
+		if (!this->node_->get_parameter("bspline_traj/weight_distance", this->weightDistance_)) {
+			std::cout << "[BsplineTraj]: No weight distance. Use default: 0.5." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Weight distance: " << this->weightDistance_ << std::endl;
 		}
 
-		// maximum obstacle size for path search
+		// Optimization weight for smoothness
+		this->node_->declare_parameter("bspline_traj/weight_smoothness", 1.0);
+		if (!this->node_->get_parameter("bspline_traj/weight_smoothness", this->weightSmoothness_)) {
+			std::cout << "[BsplineTraj]: No weight smoothness. Use default: 1.0." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Weight smoothness: " << this->weightSmoothness_ << std::endl;
+		}
+
+		// Optimization weight for feasibility
+		this->node_->declare_parameter("bspline_traj/weight_feasibility", 1.0);
+		if (!this->node_->get_parameter("bspline_traj/weight_feasibility", this->weightFeasibility_)) {
+			std::cout << "[BsplineTraj]: No weight feasibility. Use default: 1.0." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Weight feasibility: " << this->weightFeasibility_ << std::endl;
+		}
+
+		// Optimization weight for dynamic obstacles
+		this->node_->declare_parameter("bspline_traj/weight_dynamic_obstacle", 1.0);
+		if (!this->node_->get_parameter("bspline_traj/weight_dynamic_obstacle", this->weightDynamicObstacle_)) {
+			std::cout << "[BsplineTraj]: No weight dynamic obstacle. Use default: 1.0." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Weight dynamic obstacle: " << this->weightDynamicObstacle_ << std::endl;
+		}
+
+		// Whether to plan in z direction or not
+		this->node_->declare_parameter("bspline_traj/plan_in_z_axis", true);
+		if (!this->node_->get_parameter("bspline_traj/plan_in_z_axis", this->planInZAxis_)) {
+			std::cout << "[BsplineTraj]: No plan in z axis. Use default: true." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Plan in z axis: " << this->planInZAxis_ << std::endl;
+		}
+
+		// Minimum height
+		this->node_->declare_parameter("bspline_traj/min_height", 0.5);
+		if (!this->node_->get_parameter("bspline_traj/min_height", this->minHeight_)) {
+			std::cout << "[BsplineTraj]: No min height. Use default: 0.5 m." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Min height: " << this->minHeight_ << " m." << std::endl;
+		}
+
+		// Maximum height
+		this->node_->declare_parameter("bspline_traj/max_height", 2.0);
+		if (!this->node_->get_parameter("bspline_traj/max_height", this->maxHeight_)) {
+			std::cout << "[BsplineTraj]: No max height. Use default: 2.0 m." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Max height: " << this->maxHeight_ << " m." << std::endl;
+		}
+
+		// Uncertain aware factor
+		this->node_->declare_parameter("bspline_traj/uncertain_aware_factor", 2.0);
+		if (!this->node_->get_parameter("bspline_traj/uncertain_aware_factor", this->uncertainAwareFactor_)) {
+			std::cout << "[BsplineTraj]: No uncertain aware factor. Use default: 2.0." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Uncertain aware factor: " << this->uncertainAwareFactor_ << std::endl;
+		}
+
+		// Prediction horizon
+		this->node_->declare_parameter("bspline_traj/prediction_horizon", 2.0);
+		if (!this->node_->get_parameter("bspline_traj/prediction_horizon", this->predHorizon_)) {
+			std::cout << "[BsplineTraj]: No prediction horizon. Use default: 2.0 s." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Prediction horizon: " << this->predHorizon_ << " s." << std::endl;
+		}
+
+		// Distance threshold for dynamic obstacle
+		this->node_->declare_parameter("bspline_traj/distance_threshold_dynamic", 1.0);
+		if (!this->node_->get_parameter("bspline_traj/distance_threshold_dynamic", this->distThreshDynamic_)) {
+			std::cout << "[BsplineTraj]: No dynamic obstacle distance threshold. Use default: 1.0." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Dynamic obstacle distance: " << this->distThreshDynamic_ << std::endl;
+		}
+
+		// Maximum path length for bspline trajectory optimization
+		this->node_->declare_parameter("bspline_traj/max_path_length", 7.0);
+		if (!this->node_->get_parameter("bspline_traj/max_path_length", this->maxPathLength_)) {
+			std::cout << "[BsplineTraj]: No maximum path length. Use default: 7.0 m." << std::endl;
+		} else {
+			std::cout << "[BsplineTraj]: Maximum path length: " << this->maxPathLength_ << " m." << std::endl;
+		}
+
+		// Maximum obstacle size for path search
+		this->node_->declare_parameter("bspline_traj/max_obstacle_size", std::vector<double>{10.0, 10.0, 10.0});
 		std::vector<double> maxObstacleSizeTemp;
-		if (not this->nh_.getParam("bspline_traj/max_obstacle_size", maxObstacleSizeTemp)){
-			this->maxObstacleSize_  = Eigen::Vector3d (10.0, 10.0, 10.0);
-			cout << "[BsplineTraj]" << ": No maximum obstacle size. Use default: [10.0, 10.0, 10.0]m." << endl;
-		}
-		else{
+		if (!this->node_->get_parameter("bspline_traj/max_obstacle_size", maxObstacleSizeTemp)) {
+			this->maxObstacleSize_ = Eigen::Vector3d(10.0, 10.0, 10.0);
+			std::cout << "[BsplineTraj]: No maximum obstacle size. Use default: [10.0, 10.0, 10.0] m." << std::endl;
+		} else {
 			this->maxObstacleSize_(0) = maxObstacleSizeTemp[0];
 			this->maxObstacleSize_(1) = maxObstacleSizeTemp[1];
 			this->maxObstacleSize_(2) = maxObstacleSizeTemp[2];
-			cout << "[BsplineTraj]" << ": Maximum obstacle size: [" << maxObstacleSizeTemp[0] << ", " << maxObstacleSizeTemp[1] << ", " << maxObstacleSizeTemp[2] << "]m." << endl;
+			std::cout << "[BsplineTraj]: Maximum obstacle size: [" << maxObstacleSizeTemp[0] << ", " << maxObstacleSizeTemp[1] << ", " << maxObstacleSizeTemp[2] << "] m." << std::endl;
 		}
 	}
 
+
 	void bsplineTraj::registerPub(){
-		this->controlPointsVisPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("bspline_traj/control_points", 10);
-		this->currTrajVisPub_ = this->nh_.advertise<nav_msgs::Path>("bspline_traj/trajectory", 10);
-		this->astarVisPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("bspline_traj/astar_path", 10);
-		this->guidePointsVisPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("bspline_traj/guide_points_and_directions", 10);
-		this->inputTrajPub_ = this->nh_.advertise<nav_msgs::Path>("bspline_traj/input_trajectory", 10);
-		this->inputTrajPointPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("bspline_traj/input_trajectory_point", 10);
+		this->controlPointsVisPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("bspline_traj/control_points", 10);
+		this->currTrajVisPub_ = this->node_->create_publisher<nav_msgs::msg::Path>("bspline_traj/trajectory", 10);
+		this->astarVisPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("bspline_traj/astar_path", 10);
+		this->guidePointsVisPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("bspline_traj/guide_points_and_directions", 10);
+		this->inputTrajPub_ = this->node_->create_publisher<nav_msgs::msg::Path>("bspline_traj/input_trajectory", 10);
+		this->inputTrajPointPub_ = this->node_->create_publisher<visualization_msgs::msg::MarkerArray>("bspline_traj/input_trajectory_point", 10);
 	}
 
 	void bsplineTraj::registerCallback(){
-		this->visTimer_ = this->nh_.createTimer(ros::Duration(0.01), &bsplineTraj::visCB, this);
+		this->visTimer_ = this->node_->create_wall_timer(std::chrono::milliseconds(100),std::bind(&bsplineTraj::visCB, this));
 	}
 
 	void bsplineTraj::setMap(const std::shared_ptr<mapManager::occMap>& map){
@@ -204,7 +190,7 @@ namespace trajPlanner{
 		cout << "[BsplineTraj]: Max acceleration is updated to: " << this->maxAcc_ << "m/s^2" << endl;
 	}
 
-	bool bsplineTraj::inputPathCheck(const nav_msgs::Path & path, nav_msgs::Path& adjustedPath, double dt, double& finalTime){	
+	bool bsplineTraj::inputPathCheck(const nav_msgs::msg::Path & path, nav_msgs::msg::Path& adjustedPath, double dt, double& finalTime){	
 		if (path.poses.size() == 0) return true; // updatePath can deal with this
 
 		std::vector<Eigen::Vector3d> curveFitPoints, adjustedCurveFitPoints;
@@ -244,7 +230,7 @@ namespace trajPlanner{
 		return true;
 	}
 
-	bool bsplineTraj::fillPath(const nav_msgs::Path& path, nav_msgs::Path& adjustedPath){ // use linear interpotation to make input trajectory size = 4
+	bool bsplineTraj::fillPath(const nav_msgs::msg::Path& path, nav_msgs::msg::Path& adjustedPath){ // use linear interpotation to make input trajectory size = 4
 		// if path size is less than 1, return false
 		if (int(path.poses.size()) <= 1){
 			return false;
@@ -256,7 +242,7 @@ namespace trajPlanner{
 			Eigen::Vector3d pf (path.poses[1].pose.position.x, path.poses[1].pose.position.y, path.poses[1].pose.position.z);
 			Eigen::Vector3d pm1 = (pf - ps)/3.0 + ps;
 			Eigen::Vector3d pm2 = 2.0 * (pf - ps)/3.0 + ps;
-			geometry_msgs::PoseStamped ps1, ps2, ps3, ps4;
+			geometry_msgs::msg::PoseStamped ps1, ps2, ps3, ps4;
 			ps1.pose.position.x = ps(0); ps1.pose.position.y = ps(1); ps1.pose.position.z = ps(2);
 			ps2.pose.position.x = pm1(0); ps2.pose.position.y = pm1(1); ps2.pose.position.z = pm1(2);
 			ps3.pose.position.x = pm2(0); ps3.pose.position.y = pm2(1); ps3.pose.position.z = pm2(2);
@@ -271,7 +257,7 @@ namespace trajPlanner{
 			Eigen::Vector3d pf (path.poses[2].pose.position.x, path.poses[2].pose.position.y, path.poses[2].pose.position.z);
 			Eigen::Vector3d pm1 = (ps + pm)/2.0;
 			Eigen::Vector3d pm2 = (pm + pf)/2.0;
-			geometry_msgs::PoseStamped ps1, ps2, ps3, ps4, ps5;
+			geometry_msgs::msg::PoseStamped ps1, ps2, ps3, ps4, ps5;
 			ps1.pose.position.x = ps(0); ps1.pose.position.y = ps(1); ps1.pose.position.z = ps(2);
 			ps2.pose.position.x = pm1(0); ps2.pose.position.y = pm1(1); ps2.pose.position.z = pm1(2);
 			ps3.pose.position.x = pm(0); ps3.pose.position.y = pm(1); ps3.pose.position.z = pm(2);
@@ -287,17 +273,48 @@ namespace trajPlanner{
 		return true;
 	}
 
-	bool bsplineTraj::updatePath(const nav_msgs::Path& adjustedPath, const std::vector<Eigen::Vector3d>& startEndConditions){
+	bool bsplineTraj::updatePath(const nav_msgs::msg::Path& adjustedPathIn, const std::vector<Eigen::Vector3d>& startEndConditions){
+		nav_msgs::msg::Path adjustedPath = adjustedPathIn;   // local copy: the goal may be nudged below
+		if (adjustedPath.poses.empty()){
+			cout << "[bsplineTraj]: Empty input path." << endl;
+			return false;
+		}
 		Eigen::Vector3d goal (adjustedPath.poses.back().pose.position.x, adjustedPath.poses.back().pose.position.y, adjustedPath.poses.back().pose.position.z);
 		if (this->map_->isInflatedOccupied(goal)){
 			cout << "[bsplineTraj]: Invalid goal position: " << goal.transpose() << endl;
+			// Diagnostic: which real obstacle voxels make this goal "inflated occupied"?
+			// Their height says what they are (floor ~0-0.3, walls/objects higher, noise = few isolated hits).
+			const double res = this->map_->getRes();
+			const double rXY = 0.8, rZ = 0.4;   // a bit more than the inflation (robot_size/2)
+			int count = 0; double nearest = 1e9; Eigen::Vector3d nearestP = goal; double zLo = 1e9, zHi = -1e9;
+			for (double x = goal(0) - rXY; x <= goal(0) + rXY; x += res){
+				for (double y = goal(1) - rXY; y <= goal(1) + rXY; y += res){
+					for (double z = goal(2) - rZ; z <= goal(2) + rZ; z += res){
+						Eigen::Vector3d q (x, y, z);
+						if (this->map_->isInMap(q) and this->map_->isOccupied(q)){
+							++count;
+							zLo = std::min(zLo, z); zHi = std::max(zHi, z);
+							const double d = (q - goal).head<2>().norm();
+							if (d < nearest){ nearest = d; nearestP = q; }
+						}
+					}
+				}
+			}
+			if (count == 0){
+				cout << "[bsplineTraj]:   no occupied voxel nearby - goal is outside the map or the inflation is stale." << endl;
+			}
+			else{
+				cout << "[bsplineTraj]:   " << count << " occupied voxels within " << rXY << " m; nearest at "
+				     << nearestP.transpose() << " (" << nearest << " m away), occupied heights " << zLo << " .. " << zHi << " m" << endl;
+			}
+
 			return false;
 		}
 
 		std::vector<Eigen::Vector3d> adjustedPathVec, inputPathVec;
 		this->pathMsgToEigenPoints(adjustedPath, adjustedPathVec);
 		this->adjustPathLengthDirect(adjustedPathVec, inputPathVec);
-		nav_msgs::Path inputPath;
+		nav_msgs::msg::Path inputPath;
 		this->eigenPointsToPathMsg(inputPathVec, inputPath);
 		// nav_msgs::Path inputPath = adjustedPath;
 		if (inputPath.poses.size() < 4){
@@ -336,21 +353,22 @@ namespace trajPlanner{
 		// 	return false;
 		// }
 
-		ros::Time startTime = ros::Time::now();
+		auto startTime = this->node_->now();
 		// step 1. find collision segment
 		this->findCollisionSeg(this->optData_.controlPoints, this->collisionSeg_); // upodate collision seg
-
+		
 		// step 2. A* to find collision free path
 		bool pathSearchSuccess = this->pathSearch(this->collisionSeg_, this->astarPaths_);
+	
 		if (not pathSearchSuccess){
 			// this->clear();
 			cout << "[BsplineTraj]: Fail because of A* failure." << endl;
 			return false;
 		}
-
+		
 		// step 3. Assign guide point and directions
 		this->assignGuidePointsSemiCircle(this->astarPaths_, this->collisionSeg_);
-
+		
 		// step 4. call solver
 		bool optimizationSuccess = this->optimizeTrajectory();
 		// this->clear();
@@ -371,7 +389,6 @@ namespace trajPlanner{
 		// this->getDynamicObstacleCost(this->optData_.controlPoints, dynamicObstacleCost, dynamicObstacleGradient);
 		// cout << "\033[1;34m[BsplineTraj]:\033[0m" << "d: " << distanceCost << " s: " << smoothnessCost << " f: " << feasibilityCost << " do: " << dynamicObstacleCost << endl;
 
-
 		// step 5. save the result to the class attribute
 		this->bspline_ = trajPlanner::bspline (bsplineDegree, this->optData_.controlPoints, this->controlPointsTs_);
 
@@ -379,14 +396,18 @@ namespace trajPlanner{
 		this->linearFeasibilityReparam();
 
 
-		ros::Time endTime = ros::Time::now();
-		cout << "[BsplineTraj]: Total time: " << (endTime - startTime).toSec() << endl;
+		auto endTime = this->node_->now();
+		cout << "[BsplineTraj]: Total time: " << (endTime - startTime).seconds() << endl;
 		return true;
 	}
 
-	bool bsplineTraj::makePlan(nav_msgs::Path& trajectory, bool yaw){
+	bool bsplineTraj::makePlan(nav_msgs::msg::Path& trajectory, bool yaw){
 		bool success = this->makePlan();
-		trajectory = this->evalTrajToMsg(yaw);
+		cout<< "success: " << success <<endl;
+		if (success){
+			trajectory = this->evalTrajToMsg(yaw);
+			cout<< "trajectory generated" <<endl;
+		}
 		return success;
 	}
 
@@ -448,11 +469,16 @@ namespace trajPlanner{
 		paths.clear();
 		std::vector<int> mergeIndices;
 		int collisionSegNum = int(collisionSeg.size());
+		cout << "[BsplineTraj]: Starting pathSearch. Collision segments: " << collisionSeg.size() << endl;
 		for (int i=0; i<collisionSegNum; ++i){
 			std::pair<int, int> seg = collisionSeg[i];
 			Eigen::Vector3d pStart (this->optData_.controlPoints.col(seg.first));
 			Eigen::Vector3d pEnd (this->optData_.controlPoints.col(seg.second));
+			cout<<"start: " <<pStart.transpose()   <<endl;
+			cout<<"goal: " <<pEnd.transpose()  <<endl;
+			cout << "[BsplineTraj]: input conditions" << endl;
 			if (this->pathSearch_->AstarSearch(this->map_->getRes(), pStart, pEnd)){
+				cout << "[BsplineTraj]: looking for path " << endl;
 				std::vector<Eigen::Vector3d> searchedPath = this->pathSearch_->getPath();
 				searchedPath[0] = pStart;
 				searchedPath.push_back(pEnd);
@@ -533,7 +559,7 @@ namespace trajPlanner{
 				// guideDirection = (guidePoint - this->optData_.controlPoints.col(controlPointIdx));
 				this->optData_.guideDirections[controlPointIdx].push_back(guideDirection);
 				if (not findGuidePoint){
-					ROS_ERROR("[BsplineTraj]: Impossible Assignment. Something wrong!");
+					RCLCPP_ERROR(this->node_->get_logger(), "[BsplineTraj]: Impossible Assignment. Something wrong!");
 				}
 			}
 
@@ -615,8 +641,8 @@ namespace trajPlanner{
 		int failCount = 0; 
 		std::vector<vector<Eigen::Vector3d>> tempAstarPaths; // in case path search fail
 		bool hasCollision, hasDynamicCollision;
-		ros::Time startTime = ros::Time::now();
-		while (ros::ok()){
+		auto startTime = this->node_->now();
+		while (rclcpp::ok()){
 			hasCollision = this->hasCollisionTrajectory(this->optData_.controlPoints);
 			if (this->optData_.dynamicObstaclesPos.size() != 0){
 				hasDynamicCollision = this->hasDynamicCollisionTrajectory(this->optData_.controlPoints);
@@ -629,8 +655,8 @@ namespace trajPlanner{
 				break;
 			}
 
-			ros::Time currTime = ros::Time::now();
-			if ((currTime - startTime).toSec() > 0.03){
+			auto currTime = this->node_->now();
+			if ((currTime - startTime).seconds() > 0.03){
 				this->weightDistance_ = weightDistance0;
 				this->weightDynamicObstacle_ = weightDynamicObstacle0;
 				cout << "[BsplineTraj]: Optimization timeout." << endl;
@@ -1144,7 +1170,7 @@ namespace trajPlanner{
 		return this->linearFactor_;
 	}
 
-	void bsplineTraj::visCB(const ros::TimerEvent&){
+	void bsplineTraj::visCB(){
 		if (this->init_){
 			this->publishControlPoints();
 			this->publishCurrTraj();
@@ -1172,21 +1198,21 @@ namespace trajPlanner{
 	// }
 
 	void bsplineTraj::publishControlPoints(){
-		visualization_msgs::MarkerArray msg;
-		std::vector<visualization_msgs::Marker> pointVec;
-		visualization_msgs::Marker point;
+		visualization_msgs::msg::MarkerArray msg;
+		std::vector<visualization_msgs::msg::Marker> pointVec;
+		visualization_msgs::msg::Marker point;
 		int pointCount = 0;
 		for (int i=0; i<this->optData_.controlPoints.cols(); ++i){
 			point.header.frame_id = "map";
-			point.header.stamp = ros::Time::now();
+			point.header.stamp = this->node_->now();
 			point.ns = "control_points";
 			point.id = pointCount;
-			point.type = visualization_msgs::Marker::SPHERE;
-			point.action = visualization_msgs::Marker::ADD;
+			point.type = visualization_msgs::msg::Marker::SPHERE;
+			point.action = visualization_msgs::msg::Marker::ADD;
 			point.pose.position.x = this->optData_.controlPoints(0, i);
 			point.pose.position.y = this->optData_.controlPoints(1, i);
 			point.pose.position.z = this->optData_.controlPoints(2, i);
-			point.lifetime = ros::Duration(0.1);
+			point.lifetime = rclcpp::Duration::from_seconds(0.1);
 			point.scale.x = 0.3;
 			point.scale.y = 0.3;
 			point.scale.z = 0.3;
@@ -1198,18 +1224,21 @@ namespace trajPlanner{
 			++pointCount;			
 		}
 		msg.markers = pointVec;
-		this->controlPointsVisPub_.publish(msg);
+		this->controlPointsVisPub_->publish(msg);
 	}
 
 	void bsplineTraj::publishCurrTraj(){
-		nav_msgs::Path trajMsg = this->evalTrajToMsg();
-		this->currTrajVisPub_.publish(trajMsg);
+		if (!this->bspline_.valid()){
+			return;   // no successful plan yet (or last plan failed): nothing to show
+		}
+		nav_msgs::msg::Path trajMsg = this->evalTrajToMsg();
+		this->currTrajVisPub_->publish(trajMsg);
 	}
 
 	void bsplineTraj::publishAstarPath(){
-		visualization_msgs::MarkerArray msg;
-		std::vector<visualization_msgs::Marker> pointVec;
-		visualization_msgs::Marker point;
+		visualization_msgs::msg::MarkerArray msg;
+		std::vector<visualization_msgs::msg::Marker> pointVec;
+		visualization_msgs::msg::Marker point;
 		std::vector<std::vector<Eigen::Vector3d>> astarPathsSC;
 		// this->shortcutPaths(this->astarPaths_, astarPathsSC);
 		int pointCount = 0;
@@ -1218,15 +1247,15 @@ namespace trajPlanner{
 			for (size_t j=0; j<path.size(); ++j){
 				Eigen::Vector3d p = path[j];
 				point.header.frame_id = "map";
-				point.header.stamp = ros::Time::now();
+				point.header.stamp = this->node_->now();
 				point.ns = "astar_path";
 				point.id = pointCount;
-				point.type = visualization_msgs::Marker::SPHERE;
-				point.action = visualization_msgs::Marker::ADD;
+				point.type = visualization_msgs::msg::Marker::SPHERE;
+				point.action = visualization_msgs::msg::Marker::ADD;
 				point.pose.position.x = p(0);
 				point.pose.position.y = p(1);
 				point.pose.position.z = p(2);
-				point.lifetime = ros::Duration(0.5);
+				point.lifetime = rclcpp::Duration::from_seconds(0.5);
 				point.scale.x = 0.05;
 				point.scale.y = 0.05;
 				point.scale.z = 0.05;
@@ -1241,13 +1270,13 @@ namespace trajPlanner{
 
 
 		msg.markers = pointVec;
-		this->astarVisPub_.publish(msg);
+		this->astarVisPub_->publish(msg);
 	}
 
 	void bsplineTraj::publishGuidePoints(){
-		visualization_msgs::MarkerArray msg;
-		std::vector<visualization_msgs::Marker> msgVec;
-		visualization_msgs::Marker point;
+		visualization_msgs::msg::MarkerArray msg;
+		std::vector<visualization_msgs::msg::Marker> msgVec;
+		visualization_msgs::msg::Marker point;
 
 		// collision control points
 		int numCollisionControlPoints = 0;
@@ -1257,15 +1286,15 @@ namespace trajPlanner{
 			for (int j=collisionStartIdx; j<=collisionEndIdx; ++j){
 				Eigen::Vector3d p = this->optData_.controlPoints.col(j);
 				point.header.frame_id = "map";
-				point.header.stamp = ros::Time::now();
+				point.header.stamp = this->node_->now();
 				point.ns = "collision_control_point";
 				point.id = numCollisionControlPoints;
-				point.type = visualization_msgs::Marker::SPHERE;
-				point.action = visualization_msgs::Marker::ADD;
+				point.type = visualization_msgs::msg::Marker::SPHERE;
+				point.action = visualization_msgs::msg::Marker::ADD;
 				point.pose.position.x = p(0);
 				point.pose.position.y = p(1);
 				point.pose.position.z = p(2);
-				point.lifetime = ros::Duration(0.5);
+				point.lifetime = rclcpp::Duration::from_seconds(0.5);
 				point.scale.x = 0.05;
 				point.scale.y = 0.05;
 				point.scale.z = 0.05;
@@ -1282,18 +1311,18 @@ namespace trajPlanner{
 		int numGuidedPoints = 0;
 		for (int i=0; i<this->optData_.controlPoints.cols(); ++i){
 			for (size_t j=0; j<this->optData_.guidePoints[i].size(); ++j){
-				visualization_msgs::Marker pointG;
+				visualization_msgs::msg::Marker pointG;
 				Eigen::Vector3d p = this->optData_.guidePoints[i][j]; 
 				pointG.header.frame_id = "map";
-				pointG.header.stamp = ros::Time::now();
+				pointG.header.stamp = this->node_->now();
 				pointG.ns = "guide_points";
 				pointG.id = numGuidedPoints;
-				pointG.type = visualization_msgs::Marker::SPHERE;
-				pointG.action = visualization_msgs::Marker::ADD;
+				pointG.type = visualization_msgs::msg::Marker::SPHERE;
+				pointG.action = visualization_msgs::msg::Marker::ADD;
 				pointG.pose.position.x = p(0);
 				pointG.pose.position.y = p(1);
 				pointG.pose.position.z = p(2);
-				pointG.lifetime = ros::Duration(0.5);
+				pointG.lifetime = rclcpp::Duration::from_seconds(0.5);
 				pointG.scale.x = 0.05;
 				pointG.scale.y = 0.05;
 				pointG.scale.z = 0.05;
@@ -1311,24 +1340,24 @@ namespace trajPlanner{
 		int numGuideDirections = 0;
 		for (int i=0; i<this->optData_.controlPoints.cols(); ++i){
 			for (size_t j=0; j<this->optData_.guidePoints[i].size(); ++j){
-				visualization_msgs::Marker arrow;
+				visualization_msgs::msg::Marker arrow;
 				Eigen::Vector3d pGuide = this->optData_.guidePoints[i][j]; 
 				Eigen::Vector3d p = this->optData_.controlPoints.col(i); 
-				geometry_msgs::Point p1, p2;
+				geometry_msgs::msg::Point p1, p2;
 				p1.x = p(0);
 				p1.y = p(1);
 				p1.z = p(2);
 				p2.x = pGuide(0);
 				p2.y = pGuide(1);
 				p2.z = pGuide(2);
-				std::vector<geometry_msgs::Point> pointsVec {p1, p2};
+				std::vector<geometry_msgs::msg::Point> pointsVec {p1, p2};
 				arrow.points = pointsVec;
 				arrow.header.frame_id = "map";
-				arrow.header.stamp = ros::Time::now();
+				arrow.header.stamp = this->node_->now();
 				arrow.ns = "guide_direction";
 				arrow.id = numGuideDirections;
-				arrow.type = visualization_msgs::Marker::ARROW;
-				arrow.lifetime = ros::Duration(0.5);
+				arrow.type = visualization_msgs::msg::Marker::ARROW;
+				arrow.lifetime = rclcpp::Duration::from_seconds(0.5);
 				arrow.scale.x = 0.05;
 				arrow.scale.y = 0.05;
 				arrow.scale.z = 0.05;
@@ -1343,29 +1372,29 @@ namespace trajPlanner{
 
 
 		msg.markers = msgVec;
-		this->guidePointsVisPub_.publish(msg);
+		this->guidePointsVisPub_->publish(msg);
 	}
 
 
 	void bsplineTraj::publishInputTraj(){
 		if (this->inputPathVis_.size() != 0){
-			nav_msgs::Path inputTrajPathMsg;
+			nav_msgs::msg::Path inputTrajPathMsg;
 			this->eigenPointsToPathMsg(this->inputPathVis_, inputTrajPathMsg);
-			visualization_msgs::MarkerArray inputPathPoints;
+			visualization_msgs::msg::MarkerArray inputPathPoints;
 
 			for (size_t i=0; i<this->inputPathVis_.size(); ++i){
 				Eigen::Vector3d p = this->inputPathVis_[i];
-				visualization_msgs::Marker point;
+				visualization_msgs::msg::Marker point;
 				point.header.frame_id = "map";
-				point.header.stamp = ros::Time::now();
+				point.header.stamp = this->node_->now();
 				point.ns = "input_trajectory_point";
 				point.id = i;
-				point.type = visualization_msgs::Marker::SPHERE;
-				point.action = visualization_msgs::Marker::ADD;
+				point.type = visualization_msgs::msg::Marker::SPHERE;
+				point.action = visualization_msgs::msg::Marker::ADD;
 				point.pose.position.x = p(0);
 				point.pose.position.y = p(1);
 				point.pose.position.z = p(2);
-				point.lifetime = ros::Duration(0.1);
+				point.lifetime = rclcpp::Duration::from_seconds(0.1);
 				point.scale.x = 0.2;
 				point.scale.y = 0.2;
 				point.scale.z = 0.2;
@@ -1377,8 +1406,8 @@ namespace trajPlanner{
 			}
 
 
-			this->inputTrajPointPub_.publish(inputPathPoints);
-			this->inputTrajPub_.publish(inputTrajPathMsg);
+			this->inputTrajPointPub_->publish(inputPathPoints);
+			this->inputTrajPub_->publish(inputTrajPathMsg);
 		}
 	}
 
@@ -1399,12 +1428,12 @@ namespace trajPlanner{
 		return this->bspline_;
 	}
 
-	geometry_msgs::PoseStamped bsplineTraj::getPose(double t, bool yaw){
-		geometry_msgs::PoseStamped ps;
+	geometry_msgs::msg::PoseStamped bsplineTraj::getPose(double t, bool yaw){
+		geometry_msgs::msg::PoseStamped ps;
 		Eigen::Vector3d p = this->bspline_.at(t);
 
 		ps.header.frame_id = "map";
-		ps.header.stamp = ros::Time::now();
+		ps.header.stamp = this->node_->now();
 		ps.pose.position.x = p(0);
 		ps.pose.position.y = p(1);
 		ps.pose.position.z = p(2);
@@ -1439,6 +1468,9 @@ namespace trajPlanner{
 		std::vector<Eigen::Vector3d> traj;
 		Eigen::Vector3d p;
 		trajPlanner::bspline bsplineTraj = trajPlanner::bspline (bsplineDegree, this->optData_.controlPoints, this->controlPointsTs_);
+		if (!bsplineTraj.valid() || dt <= 0.0){
+			return traj;
+		}
 		for (double t=0; t<=bsplineTraj.getDuration(); t+=dt){
 			p = bsplineTraj.at(t);
 			traj.push_back(p);
@@ -1495,13 +1527,13 @@ namespace trajPlanner{
 		accAdjustedInfo.close();
 	}
 
-	nav_msgs::Path bsplineTraj::evalTrajToMsg(bool yaw){
+	nav_msgs::msg::Path bsplineTraj::evalTrajToMsg(bool yaw){
 		return this->evalTrajToMsg(this->ts_, yaw);
 	}
 
-	nav_msgs::Path bsplineTraj::evalTrajToMsg(double dt, bool yaw){
+	nav_msgs::msg::Path bsplineTraj::evalTrajToMsg(double dt, bool yaw){
 		std::vector<Eigen::Vector3d> trajTemp = this->evalTraj(dt);
-		nav_msgs::Path traj;
+		nav_msgs::msg::Path traj;
 		this->eigenPointsToPathMsg(trajTemp, traj);
 		trajPlanner::bspline velBspline = this->bspline_.getDerivative();
 		size_t i = 0;
@@ -1517,7 +1549,7 @@ namespace trajPlanner{
 		return traj;
 	}
 
-	void bsplineTraj::pathMsgToEigenPoints(const nav_msgs::Path& path, std::vector<Eigen::Vector3d>& points){
+	void bsplineTraj::pathMsgToEigenPoints(const nav_msgs::msg::Path& path, std::vector<Eigen::Vector3d>& points){
 		Eigen::Vector3d p;
 		for (size_t i=0; i<path.poses.size(); ++i){
 			p(0) = path.poses[i].pose.position.x;
@@ -1527,9 +1559,9 @@ namespace trajPlanner{
 		}
 	}
 
-	void bsplineTraj::eigenPointsToPathMsg(const std::vector<Eigen::Vector3d>& points, nav_msgs::Path& path){
-		std::vector<geometry_msgs::PoseStamped> pathVec;
-		geometry_msgs::PoseStamped p;
+	void bsplineTraj::eigenPointsToPathMsg(const std::vector<Eigen::Vector3d>& points, nav_msgs::msg::Path& path){
+		std::vector<geometry_msgs::msg::PoseStamped> pathVec;
+		geometry_msgs::msg::PoseStamped p;
 		for (size_t i=0; i<points.size(); ++i){
 			p.pose.position.x = points[i](0);
 			p.pose.position.y = points[i](1);

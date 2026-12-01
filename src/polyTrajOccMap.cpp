@@ -4,10 +4,10 @@
 	minimum snap polynomial trajectory planner implementation based on occupancy grid map
 */
 
-#include <trajectory_planner/polyTrajOccMap.h>
+#include <trajectory_planner/polyTrajOccMap.hpp>
 
 namespace trajPlanner{
-	polyTrajOccMap::polyTrajOccMap(const ros::NodeHandle& nh) : nh_(nh){
+	polyTrajOccMap::polyTrajOccMap(const std::shared_ptr<rclcpp::Node>& node) : node_(node){
 		this->initParam();
 		this->registerPub();
 		this->registerCallback();
@@ -17,136 +17,132 @@ namespace trajPlanner{
 		this->setDefaultInit(); // vel acc (this can be overwritten by user defined initial condition)
 	}
 
-	void polyTrajOccMap::initParam(){
+	void polyTrajOccMap::initParam() {
 		// Polynomial Degree
-		if (not this->nh_.getParam("poly_traj/polynomial_degree", this->polyDegree_)){
-			this->polyDegree_ = 7;
-			cout << "[minSnapTraj]: No Polynomail Degree Parameter. Use default: 7." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Polynomial Degree: " << this->polyDegree_ << endl;
+		this->node_->declare_parameter("poly_traj/polynomial_degree", 7);
+		if (!this->node_->get_parameter("poly_traj/polynomial_degree", this->polyDegree_)) {
+			std::cout << "[minSnapTraj]: No Polynomial Degree Parameter. Use default: 7." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Polynomial Degree: " << this->polyDegree_ << std::endl;
 		}
 
-		// Differential Degree: (3: Min. Jerk, 4: Min. Snap)
-		if (not this->nh_.getParam("poly_traj/differential_degree", this->diffDegree_)){
-			this->diffDegree_ = 4;
-			cout << "[minSnapTraj]: No Differential Degree Parameter. Use default: 4." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Differential Degree: " << this->diffDegree_ << endl;
+		// Differential Degree
+		this->node_->declare_parameter("poly_traj/differential_degree", 4);
+		if (!this->node_->get_parameter("poly_traj/differential_degree", this->diffDegree_)) {
+			std::cout << "[minSnapTraj]: No Differential Degree Parameter. Use default: 4." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Differential Degree: " << this->diffDegree_ << std::endl;
 		}
 
 		// Continuity Degree
-		if (not this->nh_.getParam("poly_traj/continuity_degree", this->continuityDegree_)){
-			this->continuityDegree_ = 4;
-			cout << "[minSnapTraj]: No Continuity Degree Parameter. Use default: 4." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Continuity Degree: " << this->continuityDegree_ << endl;
+		this->node_->declare_parameter("poly_traj/continuity_degree", 4);
+		if (!this->node_->get_parameter("poly_traj/continuity_degree", this->continuityDegree_)) {
+			std::cout << "[minSnapTraj]: No Continuity Degree Parameter. Use default: 4." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Continuity Degree: " << this->continuityDegree_ << std::endl;
 		}
 
 		// Desired Velocity
-		if (not this->nh_.getParam("poly_traj/desired_velocity", this->desiredVel_)){
-			this->desiredVel_ = 1.0;
-			cout << "[minSnapTraj]: No Desired Velocity Parameter. Use default: 1.0 m/s." << endl;
-		}	
-		else{
-			cout << "[minSnapTraj]: Desired Velocity: " << this->desiredVel_ << " m/s." << endl;
+		this->node_->declare_parameter("poly_traj/desired_velocity", 1.0);
+		if (!this->node_->get_parameter("poly_traj/desired_velocity", this->desiredVel_)) {
+			std::cout << "[minSnapTraj]: No Desired Velocity Parameter. Use default: 1.0 m/s." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Desired Velocity: " << this->desiredVel_ << " m/s." << std::endl;
 		}
 
 		// Desired Acceleration
-		if (not this->nh_.getParam("poly_traj/desired_acceleration", this->desiredAcc_)){
-			this->desiredAcc_ = 1.0;
-			cout << "[minSnapTraj]: No Desired Acceleration Parameter. Use default: 1.0 m/s^2." << endl;
-		}	
-		else{
-			cout << "[minSnapTraj]: Desired Acceleration: " << this->desiredAcc_ << " m/s^2." << endl;
+		this->node_->declare_parameter("poly_traj/desired_acceleration", 1.0);
+		if (!this->node_->get_parameter("poly_traj/desired_acceleration", this->desiredAcc_)) {
+			std::cout << "[minSnapTraj]: No Desired Acceleration Parameter. Use default: 1.0 m/s^2." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Desired Acceleration: " << this->desiredAcc_ << " m/s^2." << std::endl;
 		}
 
-		if (not this->nh_.getParam("poly_traj/initial_radius", this->initR_)){
-			this->initR_ = 0.5;
-			cout << "[minSnapTraj]: No Initial Corridor Radius Parameter. Use default: 0.5 m" << endl;
-		} 
-		else{
-			cout << "[minSnapTraj]: Corridor Radius: " << this->initR_ << " m." << endl;
+		// Initial Corridor Radius
+		this->node_->declare_parameter("poly_traj/initial_radius", 0.5);
+		if (!this->node_->get_parameter("poly_traj/initial_radius", this->initR_)) {
+			std::cout << "[minSnapTraj]: No Initial Corridor Radius Parameter. Use default: 0.5 m." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Corridor Radius: " << this->initR_ << " m." << std::endl;
 		}
 
-		// Max Solving Time (Iteratively generating collision free trajectory)
-		if (not this->nh_.getParam("poly_traj/timeout", this->timeout_)){
-			this->timeout_ = 0.1;
-			cout << "[minSnapTraj]: No Timeout Parameter. Use default: 0.1." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Time out is set to: " << this->timeout_ << " s." << endl;
+		// Max Solving Time
+		this->node_->declare_parameter("poly_traj/timeout", 0.1);
+		if (!this->node_->get_parameter("poly_traj/timeout", this->timeout_)) {
+			std::cout << "[minSnapTraj]: No Timeout Parameter. Use default: 0.1." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Timeout is set to: " << this->timeout_ << " s." << std::endl;
 		}
 
 		// Corridor Resolution
-		if (not this->nh_.getParam("poly_traj/corridor_res", this->corridorRes_)){
-			this->corridorRes_ = 5.0;
-			cout << "[Trajectory Planenr INFO]: No Corridor Resolution Parameter. Use default: 5.0." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Corridor Resolution: " << this->corridorRes_ << endl;
-		}
-
-		// Factor of shrinking (Corridor size)
-		if (not this->nh_.getParam("poly_traj/shrinking_factor", this->fs_)){
-			this->fs_ = 0.8;
-			cout << "[minSnapTraj]: No Shrinking Factor Parameter. Use default: 0.8." << endl; 
-		}
-		else{
-			cout << "[minSnapTraj]: Shrinking Factor: " << this->fs_ << endl;
+		this->node_->declare_parameter("poly_traj/corridor_res", 5.0);
+		if (!this->node_->get_parameter("poly_traj/corridor_res", this->corridorRes_)) {
+			std::cout << "[minSnapTraj]: No Corridor Resolution Parameter. Use default: 5.0." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Corridor Resolution: " << this->corridorRes_ << std::endl;
 		}
 
-		// use soft constraint or not
-		if (not this->nh_.getParam("poly_traj/soft_constraint", this->softConstraint_)){
-			this->softConstraint_ = false;
-			cout << "[minSnapTraj]: No Soft Constraint Parameter. Use default: false." << endl;
-		} 
+		// Shrinking Factor
+		this->node_->declare_parameter("poly_traj/shrinking_factor", 0.8);
+		if (!this->node_->get_parameter("poly_traj/shrinking_factor", this->fs_)) {
+			std::cout << "[minSnapTraj]: No Shrinking Factor Parameter. Use default: 0.8." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Shrinking Factor: " << this->fs_ << std::endl;
+		}
 
+		// Soft Constraint
+		this->node_->declare_parameter("poly_traj/soft_constraint", false);
+		if (!this->node_->get_parameter("poly_traj/soft_constraint", this->softConstraint_)) {
+			std::cout << "[minSnapTraj]: No Soft Constraint Parameter. Use default: false." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Soft Constraint is set to: " << (this->softConstraint_ ? "true" : "false") << std::endl;
+		}
 
-		if (this->softConstraint_){
-			if (not this->nh_.getParam("poly_traj/constraint_radius", this->softConstraintRadius_)){
-				this->softConstraintRadius_ = 0.5;
-				cout << "[minSnapTraj]: No Soft Constraint Radius Parameter. Use default: 0.5 m." << endl;
+		if (this->softConstraint_) {
+			this->node_->declare_parameter("poly_traj/constraint_radius", 0.5);
+			if (!this->node_->get_parameter("poly_traj/constraint_radius", this->softConstraintRadius_)) {
+				std::cout << "[minSnapTraj]: No Soft Constraint Radius Parameter. Use default: 0.5 m." << std::endl;
+			} else {
+				std::cout << "[minSnapTraj]: Soft Constraint Radius: " << this->softConstraintRadius_ << " m." << std::endl;
 			}
 		}
 
-		// delta T: for collision checking
-		if (not this->nh_.getParam("poly_traj/sample_delta_time", this->delT_)){
-			this->delT_ = 0.1;
-			cout << "[minSnapTraj]: No Sample Time Parameter. Use default: 0.1." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Sample Time: " << this->delT_ << endl;
-		}
-
-		// Max Iteration (Iteratively generating collision free trajectory)
-		if (not this->nh_.getParam("poly_traj/maximum_iteration_num", this->maxIter_)){
-			this->maxIter_ = 20;
-			cout << "[minSnapTraj]: No Maximum Iteration Parameter. Use default: 20." << endl;
-		}
-		else{
-			cout << "[minSnapTraj]: Maximum Iteration Number: " << this->maxIter_ << endl;
+		// Sample Delta Time
+		this->node_->declare_parameter("poly_traj/sample_delta_time", 0.1);
+		if (!this->node_->get_parameter("poly_traj/sample_delta_time", this->delT_)) {
+			std::cout << "[minSnapTraj]: No Sample Time Parameter. Use default: 0.1." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Sample Time: " << this->delT_ << std::endl;
 		}
 
-		// use pwl traj as failsafe
-		if (not this->nh_.getParam("poly_traj/use_pwl_failsafe", this->usePWL_)){
-			this->usePWL_ = false;
-			cout << "[minSnapTraj]: No use pwl option. Use default: not use." << endl;
+		// Max Iteration
+		this->node_->declare_parameter("poly_traj/maximum_iteration_num", 20);
+		if (!this->node_->get_parameter("poly_traj/maximum_iteration_num", this->maxIter_)) {
+			std::cout << "[minSnapTraj]: No Maximum Iteration Parameter. Use default: 20." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Maximum Iteration Number: " << this->maxIter_ << std::endl;
 		}
- 	}
+
+		// Use PWL Traj as Failsafe
+		this->node_->declare_parameter("poly_traj/use_pwl_failsafe", false);
+		if (!this->node_->get_parameter("poly_traj/use_pwl_failsafe", this->usePWL_)) {
+			std::cout << "[minSnapTraj]: No use PWL option. Use default: not use." << std::endl;
+		} else {
+			std::cout << "[minSnapTraj]: Use PWL Failsafe is set to: " << (this->usePWL_ ? "true" : "false") << std::endl;
+		}
+	}
+
 
 	void polyTrajOccMap::setMap(const std::shared_ptr<mapManager::occMap>& map){
 		this->map_ = map;
 	}
 
 	void polyTrajOccMap::registerPub(){
-		this->trajVisPub_ = this->nh_.advertise<nav_msgs::Path>("poly_traj/tajectory", 10);
+		this->trajVisPub_ = this->node_->create_publisher<nav_msgs::msg::Path>("poly_traj/tajectory", 10);
 	}
 
 	void polyTrajOccMap::registerCallback(){
-		this->visTimer_ = this->nh_.createTimer(ros::Duration(0.1), &polyTrajOccMap::visCB, this);
+		this->visTimer_ = this->node_->create_wall_timer(std::chrono::milliseconds(100),std::bind(&polyTrajOccMap::visCB, this));
 	}
 
 	void polyTrajOccMap::initSolver(){
@@ -154,7 +150,7 @@ namespace trajPlanner{
 	}
 
 	void polyTrajOccMap::initPWLSolver(){
-		this->pwlTrajSolver_.reset(new trajPlanner::pwlTraj (this->nh_));
+		this->pwlTrajSolver_.reset(new trajPlanner::pwlTraj (this->node_));
 	}
 
 	void polyTrajOccMap::updateDesiredVel(double desiredVel){
@@ -165,16 +161,16 @@ namespace trajPlanner{
 		this->desiredAcc_ = desiredAcc_;
 	}
 
-	void polyTrajOccMap::updatePath(const nav_msgs::Path& path){
+	void polyTrajOccMap::updatePath(const nav_msgs::msg::Path& path){
 		std::vector<trajPlanner::pose> trajPath;
-		for (geometry_msgs::PoseStamped p : path.poses){
+		for (geometry_msgs::msg::PoseStamped p : path.poses){
 			trajPlanner::pose trajP (p.pose.position.x, p.pose.position.y, p.pose.position.z);
 			trajPath.push_back(trajP);
 		}
 		this->updatePath(trajPath);
 	}
 
-	void polyTrajOccMap::updatePath(const nav_msgs::Path& path, const std::vector<Eigen::Vector3d>& startEndCondition){
+	void polyTrajOccMap::updatePath(const nav_msgs::msg::Path& path, const std::vector<Eigen::Vector3d>& startEndCondition){
 		this->updatePath(path);
 		Eigen::Vector3d startVel = startEndCondition[0];
 		Eigen::Vector3d endVel = startEndCondition[1];
@@ -192,31 +188,31 @@ namespace trajPlanner{
 	}
 
 	void polyTrajOccMap::updateInitVel(double vx, double vy, double vz){
-		geometry_msgs::Twist v;
+		geometry_msgs::msg::Twist v;
 		v.linear.x = vx;
 		v.linear.y = vy;
 		v.linear.z = vz;
 		this->updateInitVel(v);
 	}
 
-	void polyTrajOccMap::updateInitVel(const geometry_msgs::Twist& v){
+	void polyTrajOccMap::updateInitVel(const geometry_msgs::msg::Twist& v){
 		this->initVel_ = v;
 	}
 
 	void polyTrajOccMap::updateEndVel(double vx, double vy, double vz){
-		geometry_msgs::Twist v;
+		geometry_msgs::msg::Twist v;
 		v.linear.x = vx;
 		v.linear.y = vy;
 		v.linear.z = vz;
 		this->updateEndVel(v);
 	}
 
-	void polyTrajOccMap::updateEndVel(const geometry_msgs::Twist& v){
+	void polyTrajOccMap::updateEndVel(const geometry_msgs::msg::Twist& v){
 		this->endVel_ = v;
 	}
 
 	void polyTrajOccMap::updateInitAcc(double ax, double ay, double az){
-		geometry_msgs::Twist a;
+		geometry_msgs::msg::Twist a;
 		a.linear.x = ax;
 		a.linear.y = ay;
 		a.linear.z = az;
@@ -224,12 +220,12 @@ namespace trajPlanner{
 	}
 
 
-	void polyTrajOccMap::updateInitAcc(const geometry_msgs::Twist& a){
+	void polyTrajOccMap::updateInitAcc(const geometry_msgs::msg::Twist& a){
 		this->initAcc_ = a;
 	}
 
 	void polyTrajOccMap::updateEndAcc(double ax, double ay, double az){
-		geometry_msgs::Twist a;
+		geometry_msgs::msg::Twist a;
 		a.linear.x = ax;
 		a.linear.y = ay;
 		a.linear.z = az;
@@ -237,7 +233,7 @@ namespace trajPlanner{
 	}
 
 
-	void polyTrajOccMap::updateEndAcc(const geometry_msgs::Twist& a){
+	void polyTrajOccMap::updateEndAcc(const geometry_msgs::msg::Twist& a){
 		this->endAcc_ = a;
 	}
 
@@ -250,7 +246,7 @@ namespace trajPlanner{
 	}
 
 	bool polyTrajOccMap::makePlan(bool corridorConstraint){
-		nav_msgs::Path dummyPath;
+		nav_msgs::msg::Path dummyPath;
 		return this->makePlan(dummyPath, corridorConstraint);
 	}
 
@@ -274,11 +270,11 @@ namespace trajPlanner{
 
 		int countIter = 0;
 		bool valid = false;
-		ros::Time startTime = ros::Time::now();
-		ros::Time endTime;
-		while (ros::ok() and not valid){
-			endTime = ros::Time::now();
-			if ((endTime - startTime).toSec() >= this->timeout_){
+		auto startTime = this->node_->now();
+		auto endTime = startTime;
+		while (rclcpp::ok() and not valid){
+			endTime = this->node_->now();
+			if ((endTime - startTime).seconds() >= this->timeout_){
 				cout << "[minSnapTraj]: Timeout!" << endl;
 				break;
 			}
@@ -343,11 +339,11 @@ namespace trajPlanner{
 
 		int countIter = 0;
 		bool valid = false;
-		ros::Time startTime = ros::Time::now();
-		ros::Time endTime;
-		while (ros::ok() and not valid){
-			endTime = ros::Time::now();
-			if ((endTime - startTime).toSec() >= this->timeout_){
+		auto startTime = this->node_->now();
+		auto endTime = startTime;
+		while (rclcpp::ok() and not valid){
+			endTime = this->node_->now();
+			if ((endTime - startTime).seconds() >= this->timeout_){
 				cout << "[minSnapTraj]: Timeout!" << endl;
 				break;
 			}
@@ -398,7 +394,7 @@ namespace trajPlanner{
 		}
 	}
 
-	bool polyTrajOccMap::makePlan(nav_msgs::Path& trajectory){
+	bool polyTrajOccMap::makePlan(nav_msgs::msg::Path& trajectory){
 		std::vector<pose> trajTemp;
 		bool valid = this->makePlan(trajTemp);
 		this->trajMsgConverter(trajTemp, trajectory);
@@ -410,7 +406,7 @@ namespace trajPlanner{
 		}
 	}
 
-	bool polyTrajOccMap::makePlan(nav_msgs::Path& trajectory, bool corridorConstraint){
+	bool polyTrajOccMap::makePlan(nav_msgs::msg::Path& trajectory, bool corridorConstraint){
 		std::vector<pose> trajTemp;
 		bool valid = this->makePlan(trajTemp, corridorConstraint);
 		this->trajMsgConverter(trajTemp, trajectory);
@@ -422,21 +418,21 @@ namespace trajPlanner{
 		}
 	}
 
-	void polyTrajOccMap::visCB(const ros::TimerEvent&){
+	void polyTrajOccMap::visCB(){
 		this->publishTrajVis();
 	}
 
 	void polyTrajOccMap::publishTrajVis(){
-		this->trajVisPub_.publish(this->trajVisMsg_);
+		this->trajVisPub_->publish(this->trajVisMsg_);
 	}
 
 
-	nav_msgs::Path polyTrajOccMap::getTrajectory(double dt){
-		nav_msgs::Path trajectory;
+	nav_msgs::msg::Path polyTrajOccMap::getTrajectory(double dt){
+		nav_msgs::msg::Path trajectory;
 		trajectory.header.frame_id = "map";
 		for (double t=0; t<=this->getDuration(); t+=dt){
 			Eigen::Vector3d pos = this->getPos(t);
-			geometry_msgs::PoseStamped ps;
+			geometry_msgs::msg::PoseStamped ps;
 			ps.pose.position.x = pos(0);
 			ps.pose.position.y = pos(1);
 			ps.pose.position.z = pos(2);
@@ -445,21 +441,21 @@ namespace trajPlanner{
 		return trajectory;
 	}
 
-	geometry_msgs::PoseStamped polyTrajOccMap::getPose(double t){
+	geometry_msgs::msg::PoseStamped polyTrajOccMap::getPose(double t){
 		if (t > this->getDuration()){
 			t = this->getDuration();
 		}
 
 		if (this->usePWL_){
-			geometry_msgs::PoseStamped ps;
+			geometry_msgs::msg::PoseStamped ps;
 			if (this->findValidTraj_){
 				trajPlanner::pose p = this->trajSolver_->getPose(t);
 				ps.pose.position.x = p.x;
 				ps.pose.position.y = p.y;
 				ps.pose.position.z = p.z;
-				geometry_msgs::Quaternion quat = quaternion_from_rpy(0, 0, p.yaw);
+				geometry_msgs::msg::Quaternion quat = quaternion_from_rpy(0, 0, p.yaw);
 				ps.pose.orientation = quat;
-				ps.header.stamp = ros::Time();
+				ps.header.stamp = this->node_->now();
 				ps.header.frame_id = "map";
 			}
 			else{
@@ -468,14 +464,14 @@ namespace trajPlanner{
 			return ps;
 		}
 		
-		geometry_msgs::PoseStamped ps;
+		geometry_msgs::msg::PoseStamped ps;
 		trajPlanner::pose p = this->trajSolver_->getPose(t);
 		ps.pose.position.x = p.x;
 		ps.pose.position.y = p.y;
 		ps.pose.position.z = p.z;
-		geometry_msgs::Quaternion quat = quaternion_from_rpy(0, 0, p.yaw);
+		geometry_msgs::msg::Quaternion quat = quaternion_from_rpy(0, 0, p.yaw);
 		ps.pose.orientation = quat;
-		ps.header.stamp = ros::Time();
+		ps.header.stamp = this->node_->now();
 		ps.header.frame_id = "map";
 
 		return ps;
@@ -551,21 +547,21 @@ namespace trajPlanner{
 		}
 	}
 
-	void polyTrajOccMap::trajMsgConverter(const std::vector<trajPlanner::pose>& trajectoryTemp, nav_msgs::Path& trajectory){
-		std::vector<geometry_msgs::PoseStamped> trajVec;
+	void polyTrajOccMap::trajMsgConverter(const std::vector<trajPlanner::pose>& trajectoryTemp, nav_msgs::msg::Path& trajectory){
+		std::vector<geometry_msgs::msg::PoseStamped> trajVec;
 		for (trajPlanner::pose pTemp: trajectoryTemp){
-			geometry_msgs::PoseStamped ps;
-			ps.header.stamp = ros::Time();
+			geometry_msgs::msg::PoseStamped ps;
+			ps.header.stamp = this->node_->now();
 			ps.header.frame_id = "map";
 			ps.pose.position.x = pTemp.x;
 			ps.pose.position.y = pTemp.y;
 			ps.pose.position.z = pTemp.z;
 
-			geometry_msgs::Quaternion quat = quaternion_from_rpy(0, 0, pTemp.yaw);
+			geometry_msgs::msg::Quaternion quat = quaternion_from_rpy(0, 0, pTemp.yaw);
 			ps.pose.orientation = quat;
 			trajVec.push_back(ps);
 		}
-		trajectory.header.stamp = ros::Time();
+		trajectory.header.stamp = this->node_->now();
 		trajectory.header.frame_id = "map";
 		trajectory.poses = trajVec;
 	}

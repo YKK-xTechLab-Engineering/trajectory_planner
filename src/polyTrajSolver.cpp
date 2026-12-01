@@ -4,7 +4,7 @@
 	function definition of polynomial trajectory solver
 
 */ 
-#include <trajectory_planner/polyTrajSolver.h>
+#include <trajectory_planner/polyTrajSolver.hpp>
 
 namespace trajPlanner{
 	polyTrajSolver::polyTrajSolver(){}
@@ -63,32 +63,32 @@ namespace trajPlanner{
 	}
 
 	void polyTrajSolver::updateInitVel(double vx, double vy, double vz){
-		geometry_msgs::Twist v;
+		geometry_msgs::msg::Twist v;
 		v.linear.x = vx;
 		v.linear.y = vy;
 		v.linear.z = vz;
 		this->updateInitVel(v);
 	}
 
-	void polyTrajSolver::updateInitVel(const geometry_msgs::Twist& v){
+	void polyTrajSolver::updateInitVel(const geometry_msgs::msg::Twist& v){
 		this->initVel_ = v;
 	}
 
 
 	void polyTrajSolver::updateEndVel(double vx, double vy, double vz){
-		geometry_msgs::Twist v;
+		geometry_msgs::msg::Twist v;
 		v.linear.x = vx;
 		v.linear.y = vy;
 		v.linear.z = vz;
 		this->updateEndVel(v);
 	}
 
-	void polyTrajSolver::updateEndVel(const geometry_msgs::Twist& v){
+	void polyTrajSolver::updateEndVel(const geometry_msgs::msg::Twist& v){
 		this->endVel_ = v;
 	}
 
 	void polyTrajSolver::updateInitAcc(double ax, double ay, double az){
-		geometry_msgs::Twist a;
+		geometry_msgs::msg::Twist a;
 		a.linear.x = ax;
 		a.linear.y = ay;
 		a.linear.z = az;
@@ -96,12 +96,12 @@ namespace trajPlanner{
 	}
 
 
-	void polyTrajSolver::updateInitAcc(const geometry_msgs::Twist& a){
+	void polyTrajSolver::updateInitAcc(const geometry_msgs::msg::Twist& a){
 		this->initAcc_ = a;
 	}
 
 	void polyTrajSolver::updateEndAcc(double ax, double ay, double az){
-		geometry_msgs::Twist a;
+		geometry_msgs::msg::Twist a;
 		a.linear.x = ax;
 		a.linear.y = ay;
 		a.linear.z = az;
@@ -109,7 +109,7 @@ namespace trajPlanner{
 	}
 
 
-	void polyTrajSolver::updateEndAcc(const geometry_msgs::Twist& a){
+	void polyTrajSolver::updateEndAcc(const geometry_msgs::msg::Twist& a){
 		this->endAcc_ = a;
 	}
 	

@@ -13,11 +13,11 @@ using std::cout; using std::endl;
 namespace trajPlanner{
 	class bspline{
 	private:
-		int degree_; // polynomial degree
+		int degree_ = 0; // polynomial degree
 		Eigen::MatrixXd controlPoints_;
-		double ts_; // timestep
+		double ts_ = 0.0; // timestep
 		Eigen::VectorXd knots_; // time knots
-		double duration_; // duration of the whole bspline
+		double duration_ = 0.0; // duration of the whole bspline
 
 	public:
 		bspline();
@@ -25,6 +25,9 @@ namespace trajPlanner{
 		void initKnots();
 		Eigen::VectorXd at(double t);
 		double getDuration();
+		// true only if this curve can be evaluated: needs at least degree+1 control points
+		// and a positive timestep. A default-constructed bspline (no plan yet) is invalid.
+		bool valid() const { return this->degree_ >= 0 && this->ts_ > 0.0 && this->controlPoints_.cols() >= this->degree_ + 1; }
 		bspline getDerivative();
 
 		static void parameterizeToBspline(double ts, 

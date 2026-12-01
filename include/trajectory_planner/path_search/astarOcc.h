@@ -6,11 +6,13 @@
 
 #ifndef ASTAROCC_H
 #define ASTAROCC_H
-#include <map_manager/occupancyMap.h>
+#include <map_manager/occupancyMap.hpp>
+#include <limits>
+#include <mutex>
 using namespace std;
 using namespace Eigen;
 
-constexpr double inf = 1 >> 20;
+constexpr double inf = std::numeric_limits<double>::infinity(); // was "1 >> 20", which is 0
 struct GridNode;
 typedef GridNode *GridNodePtr;
 struct GridNode{
@@ -30,11 +32,15 @@ struct GridNode{
 	GridNodePtr cameFrom{NULL};
 };
 
-class NodeComparator{
+class NodeComparator {
 public:
-	bool operator()(GridNodePtr node1, GridNodePtr node2){
-		return node1->fScore > node2->fScore;
-	}
+    bool operator()(const GridNodePtr& node1, const GridNodePtr& node2) const {
+        if (!node1 || !node2) {
+            cout << "[ERROR] NodeComparator received a null pointer!" << endl;
+            return false; // Handle null safety, avoid crashes
+        }
+        return node1->fScore > node2->fScore;  // Ensure priority queue gives the lowest cost first
+    }
 };
 
 class AStar{
@@ -66,7 +72,8 @@ private:
 
 	std::vector<GridNodePtr> gridPath_;
 
-	GridNodePtr ***GridNodeMap_;
+	GridNodePtr ***GridNodeMap_{nullptr};
+	std::mutex searchMtx_;   // one search at a time: the node pool / open set are shared state
 	std::priority_queue<GridNodePtr, std::vector<GridNodePtr>, NodeComparator> openSet_;
 
 	int rounds_{0};
@@ -93,11 +100,18 @@ inline Eigen::Vector3d AStar::Index2Coord(const Eigen::Vector3i &index) const
 
 inline bool AStar::Coord2Index(const Eigen::Vector3d &pt, Eigen::Vector3i &idx) const
 {
-	idx = ((pt - center_) * inv_step_size_ + Eigen::Vector3d(0.5, 0.5, 0.5)).cast<int>() + CENTER_IDX_;
+	const Eigen::Vector3d f = (pt - center_) * inv_step_size_;
+	if (!f.allFinite())
+	{
+		std::cerr << "[Error]: A* got a non-finite point, rejecting it" << std::endl;
+		return false;
+	}
+	// round to nearest (the old "+0.5 then cast" truncated negative values toward zero)
+	idx = f.array().round().cast<int>().matrix() + CENTER_IDX_;
 
 	if (idx(0) < 0 || idx(0) >= POOL_SIZE_(0) || idx(1) < 0 || idx(1) >= POOL_SIZE_(1) || idx(2) < 0 || idx(2) >= POOL_SIZE_(2))
 	{
-		ROS_ERROR("Ran out of pool, index=%d %d %d", idx(0), idx(1), idx(2));
+		std::cerr << "[Error]: Ran out of pool, index=" << idx(0) << " " << idx(1) << " " << idx(2) << std::endl;
 		return false;
 	}
 

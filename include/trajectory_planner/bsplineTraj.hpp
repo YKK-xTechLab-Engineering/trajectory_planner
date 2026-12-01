@@ -5,14 +5,14 @@
 */
 #ifndef BSPLINETRAJ_H
 #define BSPLINETRAJ_H
-#include <ros/ros.h>
-#include <trajectory_planner/bspline.h>
+#include <rclcpp/rclcpp.hpp>
+#include <trajectory_planner/bspline.hpp>
 #include <trajectory_planner/path_search/astarOcc.h>
 #include <trajectory_planner/solver/lbfgs.hpp>
 #include <trajectory_planner/utils.h>
-#include <map_manager/occupancyMap.h>
-#include <nav_msgs/Path.h>
-#include <visualization_msgs/MarkerArray.h>
+#include <map_manager/occupancyMap.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 #include <thread>
 #include <limits>
 
@@ -32,14 +32,14 @@ namespace trajPlanner{
 
 	class bsplineTraj{
 	private:
-		ros::NodeHandle nh_;
-		ros::Timer visTimer_;
-		ros::Publisher controlPointsVisPub_;
-		ros::Publisher currTrajVisPub_;
-		ros::Publisher astarVisPub_;
-		ros::Publisher guidePointsVisPub_;
-		ros::Publisher inputTrajPub_;
-		ros::Publisher inputTrajPointPub_;
+		std::shared_ptr<rclcpp::Node> node_;
+        rclcpp::TimerBase::SharedPtr visTimer_;
+        rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr controlPointsVisPub_;
+        rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr currTrajVisPub_;
+        rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr astarVisPub_;
+        rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr guidePointsVisPub_;
+        rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr inputTrajPub_;
+        rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr inputTrajPointPub_;
 
 
 		// bspline
@@ -88,21 +88,21 @@ namespace trajPlanner{
 		// std::thread visualizationWorker_;
 
 		bsplineTraj();
-		bsplineTraj(const ros::NodeHandle& nh);
-		void init(const ros::NodeHandle& nh);
+		bsplineTraj(const std::shared_ptr<rclcpp::Node>& node);
+		void init(const std::shared_ptr<rclcpp::Node>& node);
 		void initParam();
 		void registerPub();
 		void registerCallback();
 		void setMap(const std::shared_ptr<mapManager::occMap>& map); // update occuapncy grid map
 		void updateMaxVel(double maxVel);
 		void updateMaxAcc(double maxAcc);
-		bool inputPathCheck(const nav_msgs::Path & path, nav_msgs::Path& adjustedPath, double dt, double& finalTime);
-		bool fillPath(const nav_msgs::Path& path, nav_msgs::Path& adjustedPath);
-		bool updatePath(const nav_msgs::Path& adjustedPath, const std::vector<Eigen::Vector3d>& startEndConditions);
+		bool inputPathCheck(const nav_msgs::msg::Path & path, nav_msgs::msg::Path& adjustedPath, double dt, double& finalTime);
+		bool fillPath(const nav_msgs::msg::Path& path, nav_msgs::msg::Path& adjustedPath);
+		bool updatePath(const nav_msgs::msg::Path& adjustedPath, const std::vector<Eigen::Vector3d>& startEndConditions);
 		void updateDynamicObstacles(const std::vector<Eigen::Vector3d>& obstaclesPos, const std::vector<Eigen::Vector3d>& obstaclesVel, const std::vector<Eigen::Vector3d>& obstaclesSize); // position, velocity, size
 
 		bool makePlan();
-		bool makePlan(nav_msgs::Path& trajectory, bool yaw=true);
+		bool makePlan(nav_msgs::msg::Path& trajectory, bool yaw=true);
 		void clear();
 		void findCollisionSeg(const Eigen::MatrixXd& controlPoints, std::vector<std::pair<int, int>>& collisionSeg); // find collision segment of current control points
 		bool pathSearch(std::vector<std::pair<int, int>>& collisionSeg, std::vector<std::vector<Eigen::Vector3d>>& paths);
@@ -130,7 +130,7 @@ namespace trajPlanner{
 
 		// visualization
 		// void startVisualization();
-		void visCB(const ros::TimerEvent&);
+		void visCB();
 		void publishControlPoints();
 		void publishCurrTraj();
 		void publishAstarPath();
@@ -143,7 +143,7 @@ namespace trajPlanner{
 		double getControlPointTs();
 		double getControlPointDist();
 		trajPlanner::bspline getTrajectory();
-		geometry_msgs::PoseStamped getPose(double t, bool yaw=true);
+		geometry_msgs::msg::PoseStamped getPose(double t, bool yaw=true);
 		double getDuration();
 		double getTimestep();
 		Eigen::MatrixXd getControlPoints();
@@ -154,10 +154,10 @@ namespace trajPlanner{
 		// helper functionin
 		std::vector<Eigen::Vector3d> evalTraj();
 		std::vector<Eigen::Vector3d> evalTraj(double dt);
-		nav_msgs::Path evalTrajToMsg(bool yaw=true); // evaluate current trajectory based on the control point
-		nav_msgs::Path evalTrajToMsg(double dt, bool yaw=true);
-		void pathMsgToEigenPoints(const nav_msgs::Path& path, std::vector<Eigen::Vector3d>& points);
-		void eigenPointsToPathMsg(const std::vector<Eigen::Vector3d>& points, nav_msgs::Path& path);
+		nav_msgs::msg::Path evalTrajToMsg(bool yaw=true); // evaluate current trajectory based on the control point
+		nav_msgs::msg::Path evalTrajToMsg(double dt, bool yaw=true);
+		void pathMsgToEigenPoints(const nav_msgs::msg::Path& path, std::vector<Eigen::Vector3d>& points);
+		void eigenPointsToPathMsg(const std::vector<Eigen::Vector3d>& points, nav_msgs::msg::Path& path);
 
 		// inline function
 		// inline bool isGoalValid();
@@ -218,7 +218,7 @@ namespace trajPlanner{
 		}
 
 
-		while (ros::ok()){
+		while (rclcpp::ok()){
 			if (ptr2 > path.size() - 1){
 				break;
 			}
@@ -410,7 +410,7 @@ namespace trajPlanner{
 			}
 			++countIdx;
 		}
-		ROS_ERROR("Index ERROR. Not exist.");
+		RCLCPP_ERROR(this->node_->get_logger(), "Index ERROR. Not exist.");
 		return -1;
 	}	
 

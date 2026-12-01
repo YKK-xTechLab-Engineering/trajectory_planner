@@ -1,175 +1,184 @@
 /*
 *	File: poly_RRTStar_node.cpp
 *	---------------
-*   polynomial trajectory with RRT* for two points
+*   Polynomial trajectory with RRT* for two points (ROS 2 version).
 */
-#include <ros/ros.h>
+
+#include <rclcpp/rclcpp.hpp>
 #include <global_planner/rrtStarOctomap.h>
-#include <geometry_msgs/PoseStamped.h>
-#include <trajectory_planner/polyTrajOctomap.h>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <visualization_msgs/msg/marker.hpp>
+#include <trajectory_planner/polyTrajOctomap.hpp>
+#include <thread>
+#include <vector>
+#include <iostream>
 
 using std::cout;
 using std::endl;
 
-
 bool newMsg = false;
 std::vector<double> newPoint {0, 0, 1.0};
-void clickedPointCB(const geometry_msgs::PoseStamped::ConstPtr& cp){
-	newPoint[0] = cp->pose.position.x;
-	newPoint[1] = cp->pose.position.y;
-	newPoint[2] = 1.0; // set height to be 1.0 m
-	newMsg = true;
+
+void clickedPointCB(const geometry_msgs::msg::PoseStamped::SharedPtr cp) {
+    newPoint[0] = cp->pose.position.x;
+    newPoint[1] = cp->pose.position.y;
+    newPoint[2] = 1.0; // Set height to 1.0 m
+    newMsg = true;
+
+    // RCLCPP_INFO(rclcpp::get_logger("Callback"), "New point received: (%.2f, %.2f, %.2f)", newPoint[0], newPoint[1], newPoint[2]);
 }
 
-ros::Publisher startVisPub;
-ros::Publisher goalVisPub;
+rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr startVisPub;
+rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr goalVisPub;
+rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr clickedPointSub;
+rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr posePub;
 bool initStart = false;
-visualization_msgs::Marker startMarker;
+visualization_msgs::msg::Marker startMarker;
 bool initGoal = false;
-visualization_msgs::Marker goalMarker;
+visualization_msgs::msg::Marker goalMarker;
 
-void publishStartVis(){
-	ros::Rate r(10);
-	while (ros::ok()){
-		if (initStart){
-			startVisPub.publish(startMarker);
-		}
-		r.sleep();
-	}
+void publishStartVis() {
+    rclcpp::Rate rate(10);
+    while (rclcpp::ok()) {
+        if (initStart) {
+            startVisPub->publish(startMarker);
+        }
+        rate.sleep();
+    }
 }
 
-void publishGoalVis(){
-	ros::Rate r(10);
-	while (ros::ok()){
-		if (initGoal){
-			goalVisPub.publish(goalMarker);
-		}
-		r.sleep();
-	}
-}	
+void publishGoalVis() {
+    rclcpp::Rate rate(10);
+    while (rclcpp::ok()) {
+        if (initGoal) {
+            goalVisPub->publish(goalMarker);
+        }
+        rate.sleep();
+    }
+}
 
+int main(int argc, char** argv) {
+    rclcpp::init(argc, argv);
+    auto node = std::make_shared<rclcpp::Node>("Poly_RRTStar_test_node");
 
-int main(int argc, char** argv){
-	ros::init(argc, argv, "Poly_RRT*_test_node");
-	ros::NodeHandle nh;
+    // Subscriber for clicked start and goal points
+    clickedPointSub = node->create_subscription<geometry_msgs::msg::PoseStamped>("/move_base_simple/goal", 10, clickedPointCB);
 
-	// subscriber for clicked start and goal:
-	ros::Subscriber clickedPointSub = nh.subscribe("/move_base_simple/goal", 1000, clickedPointCB);
-	ros::Publisher posePub = nh.advertise<geometry_msgs::PoseStamped>("/trajectory_pose", 1000);
-	startVisPub = nh.advertise<visualization_msgs::Marker>("/start_position", 1000);
-	goalVisPub = nh.advertise<visualization_msgs::Marker>("/goal_position", 1000);
-	std::thread startVisWorker_ = std::thread(publishStartVis);
-	std::thread goalVisWorker_ = std::thread(publishGoalVis);
-	
-	const int N = 3; // dimension
-	globalPlanner::rrtStarOctomap<N> rrtStarPlanner (nh);
-	cout << rrtStarPlanner << endl;
+    // Publishers
+    posePub = node->create_publisher<geometry_msgs::msg::PoseStamped>("/trajectory_pose", 10);
+    startVisPub = node->create_publisher<visualization_msgs::msg::Marker>("/start_position", 10);
+    goalVisPub = node->create_publisher<visualization_msgs::msg::Marker>("/goal_position", 10);
 
-	trajPlanner::polyTrajOctomap polyPlanner (nh);
-	cout << polyPlanner << endl;
+    // Threads for visualization
+    std::thread startVisWorker = std::thread(publishStartVis);
+    std::thread goalVisWorker = std::thread(publishGoalVis);
 
-	int countLoop = 0;
-	ros::Rate r(10);
-	while (ros::ok()){
-		cout << "----------------------------------------------------" << endl;
-		cout << "[Planner Node]: Request No. " << countLoop+1 << endl;
-		cout << "[Planner Node]: Wait for start point..." << endl;
-		while (ros::ok()){
-			if (newMsg){
-				std::vector<double> start = newPoint;
-				rrtStarPlanner.updateStart(start);
-				newMsg = false;
-				cout << "[Planner Node]: start point OK. (" << start[0] << " " << start[1] << " " << start[2] << ")" << endl;
-				
-				// visualization:
-				initStart = true;
-				initGoal = false;
-				startMarker.header.frame_id = "map";
-				startMarker.header.stamp = ros::Time();
-				startMarker.ns = "start_vis";
-				startMarker.id = 0;
-				startMarker.type = visualization_msgs::Marker::SPHERE;
-				startMarker.action = visualization_msgs::Marker::ADD;
-				startMarker.pose.position.x = start[0];
-				startMarker.pose.position.y = start[1];
-				startMarker.pose.position.z = start[2];
-				startMarker.lifetime = ros::Duration(0.5);
-				startMarker.scale.x = 0.4;
-				startMarker.scale.y = 0.4;
-				startMarker.scale.z = 0.4;
-				startMarker.color.a = 0.7;
-				startMarker.color.r = 1.0;
-				startMarker.color.g = 0.5;
-				startMarker.color.b = 1.0;
-				break;
-			}
-			ros::spinOnce();
-			r.sleep();
-		}
+    // Initialize planners
+    const int N = 3; // Dimension
+    globalPlanner::rrtStarOctomap<N> rrtStarPlanner(node);
+    RCLCPP_INFO(node->get_logger(), "Initialized RRT* Planner: ");
 
-		cout << "[Planner Node]: Wait for goal point..." << endl;
-		while (ros::ok()){
-			if (newMsg){
-				std::vector<double> goal = newPoint;
-				rrtStarPlanner.updateGoal(goal);
-				newMsg = false;
-				cout << "[Planner Node]: goal point OK. (" << goal[0] << " " << goal[1] << " " << goal[2] << ")" << endl;
-				
-				// visualizaiton:
-				initGoal = true;
-				goalMarker.header.frame_id = "map";
-				goalMarker.header.stamp = ros::Time();
-				goalMarker.ns = "goal_vis";
-				goalMarker.id = 0;
-				goalMarker.type = visualization_msgs::Marker::SPHERE;
-				goalMarker.action = visualization_msgs::Marker::ADD;
-				goalMarker.pose.position.x = goal[0];
-				goalMarker.pose.position.y = goal[1];
-				goalMarker.pose.position.z = goal[2];
-				goalMarker.lifetime = ros::Duration(0.5);
-				goalMarker.scale.x = 0.4;
-				goalMarker.scale.y = 0.4;
-				goalMarker.scale.z = 0.4;
-				goalMarker.color.a = 0.7;
-				goalMarker.color.r = 0.2;
-				goalMarker.color.g = 1.0;
-				goalMarker.color.b = 0.2;
-				break;
-			}
-			ros::spinOnce();
-			r.sleep();
-		}
+    trajPlanner::polyTrajOctomap polyPlanner(node);
+    RCLCPP_INFO(node->get_logger(), "Initialized Polynomial Trajectory Planner: ");
 
-		// generate waypoint path
-		nav_msgs::Path path;
-		rrtStarPlanner.makePlan(path);
+    // Main loop
+    int countLoop = 0;
+    rclcpp::Rate rate(10);
+    while (rclcpp::ok()) {
+        RCLCPP_INFO(node->get_logger(), "----------------------------------------------------");
+        RCLCPP_INFO(node->get_logger(), "[Planner Node]: Request No. %d", countLoop + 1);
+        RCLCPP_INFO(node->get_logger(), "[Planner Node]: Waiting for start point...");
 
+        // Wait for start point
+        while (rclcpp::ok()) {
+            if (newMsg) {
+                std::vector<double> start = newPoint;
+                rrtStarPlanner.updateStart(start);
+                newMsg = false;
 
-		// generate trajectory:
-		polyPlanner.updatePath(path);
-		polyPlanner.makePlan();
-		double duration = polyPlanner.getDuration();
-		cout << "[Planner Node]: Duration: " << duration << "s." << endl;
+                RCLCPP_INFO(node->get_logger(), "[Planner Node]: Start point set: (%.2f, %.2f, %.2f)", start[0], start[1], start[2]);
 
+                // Visualization
+                initStart = true;
+                initGoal = false;
+                startMarker.header.frame_id = "map";
+                startMarker.header.stamp = node->now();
+                startMarker.ns = "start_vis";
+                startMarker.id = 0;
+                startMarker.type = visualization_msgs::msg::Marker::SPHERE;
+                startMarker.action = visualization_msgs::msg::Marker::ADD;
+                startMarker.pose.position.x = start[0];
+                startMarker.pose.position.y = start[1];
+                startMarker.pose.position.z = start[2];
+                startMarker.lifetime = rclcpp::Duration::from_seconds(0.5);
+                startMarker.scale.x = 0.4;
+                startMarker.scale.y = 0.4;
+                startMarker.scale.z = 0.4;
+                startMarker.color.a = 0.7;
+                startMarker.color.r = 1.0;
+                startMarker.color.g = 0.5;
+                startMarker.color.b = 1.0;
+                break;
+            }
+            rclcpp::spin_some(node);
+            rate.sleep();
+        }
 
-		// visualization
-		// ros::Time startTime = ros::Time::now();
-		// ros::Time currTime = ros::Time::now();
-		// ros::Rate r(50);
-		// double dt = (currTime - startTime).toSec();
-		// while (dt <= duration){
-		// 	currTime = ros::Time::now();
-		// 	dt = (currTime - startTime).toSec();
-		// 	if (dt > duration){
-		// 		break;
-		// 	}
-		// 	geometry_msgs::PoseStamped p = polyPlanner.getPose(dt);
-		// 	posePub.publish(p);
-		// 	r.sleep();
-		// }
+        RCLCPP_INFO(node->get_logger(), "[Planner Node]: Waiting for goal point...");
 
-		++countLoop;
-		cout << "----------------------------------------------------" << endl;
-	}
-	return 0;
+        // Wait for goal point
+        while (rclcpp::ok()) {
+            if (newMsg) {
+                std::vector<double> goal = newPoint;
+                rrtStarPlanner.updateGoal(goal);
+                newMsg = false;
+
+                RCLCPP_INFO(node->get_logger(), "[Planner Node]: Goal point set: (%.2f, %.2f, %.2f)", goal[0], goal[1], goal[2]);
+
+                // Visualization
+                initGoal = true;
+                goalMarker.header.frame_id = "map";
+                goalMarker.header.stamp = node->now();
+                goalMarker.ns = "goal_vis";
+                goalMarker.id = 0;
+                goalMarker.type = visualization_msgs::msg::Marker::SPHERE;
+                goalMarker.action = visualization_msgs::msg::Marker::ADD;
+                goalMarker.pose.position.x = goal[0];
+                goalMarker.pose.position.y = goal[1];
+                goalMarker.pose.position.z = goal[2];
+                goalMarker.lifetime = rclcpp::Duration::from_seconds(0.5);
+                goalMarker.scale.x = 0.4;
+                goalMarker.scale.y = 0.4;
+                goalMarker.scale.z = 0.4;
+                goalMarker.color.a = 0.7;
+                goalMarker.color.r = 0.2;
+                goalMarker.color.g = 1.0;
+                goalMarker.color.b = 0.2;
+                break;
+            }
+            rclcpp::spin_some(node);
+            rate.sleep();
+        }
+
+        // Generate waypoint path
+        nav_msgs::msg::Path path;
+        rrtStarPlanner.makePlan(path);
+
+        // Generate trajectory
+        polyPlanner.updatePath(path);
+        polyPlanner.makePlan();
+        double duration = polyPlanner.getDuration();
+        RCLCPP_INFO(node->get_logger(), "[Planner Node]: Trajectory duration: %.2f seconds.", duration);
+
+        ++countLoop;
+        RCLCPP_INFO(node->get_logger(), "----------------------------------------------------");
+    }
+
+    // Join threads
+    startVisWorker.join();
+    goalVisWorker.join();
+
+    rclcpp::shutdown();
+    return 0;
 }
